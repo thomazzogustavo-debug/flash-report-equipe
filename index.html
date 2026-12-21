@@ -2361,9 +2361,6 @@ function render() {
     '<button type="button" class="tab" role="tab" aria-selected="' + (state.tab === "historico") +
     '" data-action="aba" data-tab="historico">' + icon("history", 18) +
     ' Histórico deste aparelho <span style="font-variant-numeric:tabular-nums">(' + historyReports.length + ")</span></button></div>";
-  html += '<p class="info-strip"><strong>Versão sem conta:</strong> abre no navegador, sem login e sem instalar nada. ' +
-    "Nada é enviado automaticamente — você copia o e-mail, anexa o PDF e envia pelo seu e-mail corporativo. " +
-    "O histórico fica salvo <strong>só neste aparelho</strong>. O registro no UIM continua à parte.</p>";
   if (state.notice) html += '<p class="notice" role="status">' + esc(state.notice) + "</p>";
   html += state.tab === "historico" ? historicoHtml() : montarHtml(d);
   html += '<footer class="credit"><div class="credit-row">' +
