@@ -1,0 +1,3144 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>Assistente de Flash Report — Equipe</title>
+    <!--
+      Versão standalone, fora do Muse e sem conta: uma única página HTML
+      autocontida (sem backend, sem login e sem chamadas de rede para
+      funcionar). Pode ser hospedada como arquivo único (ex.: GitHub Pages)
+      ou aberta direto do celular. O histórico fica salvo no localStorage
+      do próprio aparelho de cada verificador. Nada é enviado
+      automaticamente: o verificador copia o texto do e-mail, gera o PDF
+      no navegador e envia pelo próprio e-mail corporativo. O registro no
+      UIM continua à parte, no sistema da fábrica.
+      Criado e desenvolvido por Gustavo Thomazzo, Verificação e Controle.
+    -->
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #e9edf1;
+        --surface: #ffffff;
+        --surface-2: #eef2f6;
+        --text: #14181d;
+        --dim: #4f5a66;
+        --border: #c3ccd6;
+        --accent: #003366;
+        --on-accent: #ffffff;
+        --accent-2: #006633;
+        --on-accent-2: #ffffff;
+        --green-355: #009900;
+        --magenta-293: #cc0066;
+        --blue-247: #000099;
+        --blue-295: #003366;
+        --purple-249: #660066;
+        --teal-315: #006666;
+        --ok: #006633;
+        --warn: #8a4d00;
+        --warn-bg: #fff1de;
+        --warn-border: #ff9900;
+        --danger: #cc2900;
+        --danger-bg: #ffe9e2;
+        --radius: 10px;
+        --condensed: "Barlow Condensed", "Arial Narrow", "Helvetica Neue Condensed", system-ui, sans-serif;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0c141f;
+          --surface: #152130;
+          --surface-2: #1c2c40;
+          --text: #f2f5f8;
+          --dim: #a7b4c2;
+          --border: #2e4157;
+          --accent: #0099cc;
+          --on-accent: #001826;
+          --accent-2: #99cc00;
+          --on-accent-2: #1a2600;
+          --green-355: #33b833;
+          --magenta-293: #e64d94;
+          --blue-247: #7f7fd9;
+          --blue-295: #66a3d9;
+          --purple-249: #c27fc2;
+          --teal-315: #33a3a3;
+          --ok: #4dcc8a;
+          --warn: #ffad33;
+          --warn-bg: #38260a;
+          --warn-border: #ff9900;
+          --danger: #ff7a52;
+          --danger-bg: #3a1a0f;
+        }
+      }
+      * { box-sizing: border-box; }
+      html { -webkit-text-size-adjust: 100%; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+      }
+      button, select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.25rem; }
+      button { font: inherit; cursor: pointer; color: inherit; background: none; border: none; }
+      button:disabled { opacity: .6; cursor: default; }
+      input, textarea, select { color: var(--text); font: inherit; }
+      .palette-line {
+        height: 3px;
+        background: linear-gradient(90deg, #009900 0%, #006633 30%, #000099 55%, #003366 75%, #cc0066 100%);
+      }
+      .wrap { max-width: 72rem; margin: 0 auto; padding: 1rem 1rem 9rem; }
+      .cond { font-family: var(--condensed); }
+      .eyebrow { font-family: var(--condensed); font-size: 1.125rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--teal-315); margin: 0; }
+      h1.title { font-family: var(--condensed); font-size: 2.4rem; font-weight: 700; text-transform: uppercase; line-height: 1; margin: .1rem 0 0; }
+      .subline { margin: .35rem 0 0; font-size: .9rem; color: var(--dim); max-width: 46rem; }
+      .head-row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: .75rem; }
+      .btn { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; border-radius: var(--radius); padding: .55rem .9rem; font-weight: 500; border: 1px solid var(--border); background: var(--surface); text-decoration: none; color: var(--text); }
+      .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+      .btn-green { background: var(--accent-2); border-color: var(--accent-2); color: var(--on-accent-2); font-weight: 600; }
+      .btn-outline-accent { border-color: var(--accent); color: var(--accent); font-weight: 600; background: var(--surface); }
+      .btn-sm { padding: .4rem .7rem; font-size: .9rem; border-radius: .5rem; }
+      .btn-danger { color: var(--danger); }
+      .btn-danger-solid { background: var(--danger); border-color: var(--danger); color: #fff; font-weight: 600; }
+      .icon { flex: none; display: inline-block; vertical-align: -3px; }
+      .tabs { margin-top: 1rem; display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: .25rem; border: 1px solid var(--border); background: var(--surface); border-radius: var(--radius); padding: .25rem; }
+      .tab { display: flex; align-items: center; justify-content: center; gap: .5rem; min-width: 0; border-radius: .5rem; padding: .55rem .5rem; font-weight: 500; color: var(--dim); text-align: center; }
+      @media (max-width: 480px) { .tab { font-size: .92rem; gap: .35rem; } h1.title { font-size: 2rem; } }
+      .tab[aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
+      .notice { margin-top: .75rem; border: 1px solid var(--border); background: var(--surface); border-radius: var(--radius); padding: .6rem .8rem; font-size: .9rem; }
+      .info-strip { margin-top: .75rem; border: 1px solid var(--border); border-left: 4px solid var(--green-355); background: var(--surface); border-radius: var(--radius); padding: .6rem .8rem; font-size: .9rem; color: var(--dim); }
+      .info-strip strong { color: var(--text); }
+      .layout { margin-top: 1rem; display: grid; grid-template-columns: minmax(0,1fr); gap: 1rem; align-items: start; }
+      .stack, .preview-col, .card, .example-box { min-width: 0; }
+      img { max-width: 100%; }
+      @media (min-width: 1024px) { .layout { grid-template-columns: minmax(0,1fr) minmax(0,26rem); } .preview-col { position: sticky; top: 1rem; } }
+      .stack > * + * { margin-top: 1rem; }
+      .card { border: 1px solid var(--border); background: var(--surface); border-radius: var(--radius); padding: 1rem; }
+      .card-accent { border-color: var(--accent); }
+      .section-head { display: flex; align-items: flex-start; gap: .65rem; margin-bottom: .75rem; }
+      .section-num { font-family: var(--condensed); font-size: 1.6rem; font-weight: 700; line-height: 1; }
+      .section-title { font-family: var(--condensed); font-size: 1.3rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; line-height: 1; margin: 0; }
+      .section-hint { margin: .3rem 0 0; font-size: .9rem; color: var(--dim); }
+      .label { display: block; margin-bottom: .3rem; font-size: .9rem; font-weight: 500; color: var(--dim); }
+      .input { width: 100%; border: 1px solid var(--border); background: var(--surface-2); border-radius: var(--radius); padding: .55rem .75rem; font-size: 1rem; outline: none; }
+      .input:focus { border-color: var(--accent); }
+      textarea.input { resize: vertical; }
+      .input-invalid-danger { border-color: var(--danger) !important; }
+      .input-invalid-warn { border-color: var(--warn-border) !important; }
+      .chip { display: inline-flex; align-items: center; gap: .3rem; border: 1px solid var(--border); background: var(--surface-2); border-radius: 999px; padding: .4rem .8rem; font-size: .9rem; font-weight: 500; min-height: 2.25rem; }
+      .chip-on-accent { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 600; }
+      .chip-dim { color: var(--dim); }
+      .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+      .grid2 { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: .6rem; }
+      .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: .6rem; }
+      @media (max-width: 480px) { .grid3 { grid-template-columns: minmax(0,1fr) minmax(0,1fr) 1fr; } }
+      .example-box { border: 1px solid var(--warn); background: var(--warn-bg); border-radius: var(--radius); padding: 1rem; }
+      .example-box h2 { font-family: var(--condensed); font-size: 1.3rem; font-weight: 600; text-transform: uppercase; line-height: 1; margin: 0; color: var(--warn); }
+      .example-box p { margin: .4rem 0 0; font-size: .92rem; }
+      .suggestion-item { border: 1px solid var(--border); background: var(--surface-2); border-radius: .6rem; padding: .75rem; margin-top: .5rem; }
+      .suggestion-item p.body { margin: .3rem 0 0; white-space: pre-wrap; font-size: .9rem; color: var(--dim); }
+      .stats5 { margin-top: .5rem; display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: .5rem; text-align: center; }
+      @media (min-width: 640px) { .stats5 { grid-template-columns: repeat(5, minmax(0,1fr)); } .stats5 .stat-last { grid-column: auto; } }
+      .stat { border: 1px solid var(--border); background: var(--surface-2); border-radius: .6rem; padding: .5rem .25rem; }
+      .stat-last { grid-column: span 2; }
+      .stat .value { font-family: var(--condensed); font-size: 1.9rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+      .stat .name { margin-top: .15rem; font-size: .75rem; font-weight: 500; color: var(--dim); }
+      .warn-box { margin-top: .5rem; border: 1px solid var(--warn-border); background: var(--warn-bg); color: var(--warn); border-radius: .6rem; padding: .55rem .75rem; font-size: .9rem; }
+      .error-box { margin-top: .6rem; border: 1px solid var(--danger); background: var(--danger-bg); color: var(--danger); border-radius: .6rem; padding: .55rem .75rem; font-size: .9rem; }
+      .tag { display: inline-flex; align-items: center; gap: .25rem; border-radius: 999px; padding: .2rem .55rem; font-size: .75rem; font-weight: 500; background: var(--surface-2); color: var(--dim); }
+      .tag-danger { background: var(--danger-bg); color: var(--danger); }
+      .tag-warn { background: var(--warn-bg); color: var(--warn); }
+      .tubo { border: 1px solid var(--border); background: var(--surface-2); border-radius: .6rem; padding: .75rem; margin-top: .5rem; }
+      .tubo-collapsed { padding: .5rem .75rem; }
+      .tubo-line { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+      .tubo-toggle { display: flex; flex: 1 1 auto; min-width: 0; align-items: center; gap: .5rem; text-align: left; padding: .2rem 0; }
+      .tubo-numero { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; font-weight: 600; }
+      .badge { flex: none; border-radius: 999px; padding: .22rem .65rem; font-size: .75rem; font-weight: 600; background: var(--surface); color: var(--dim); }
+      .badge-ok { color: var(--ok); }
+      .badge-danger { background: var(--danger-bg); color: var(--danger); }
+      .badge-warn { background: var(--warn-bg); color: var(--warn); }
+      .badge-purple { background: color-mix(in srgb, var(--purple-249) 16%, transparent); color: var(--purple-249); }
+      .badge-gray { background: color-mix(in srgb, var(--dim) 18%, transparent); color: var(--dim); }
+      .numero-field { display: flex; align-items: stretch; overflow: hidden; border: 1px solid var(--border); background: var(--surface-2); border-radius: var(--radius); }
+      .numero-field:focus-within { border-color: var(--accent); }
+      .numero-prefix { display: flex; align-items: center; white-space: nowrap; border-right: 1px solid var(--border); background: var(--surface); padding: .55rem .75rem; font-size: 1rem; font-weight: 700; color: var(--accent); }
+      .numero-input { flex: 1 1 auto; min-width: 0; border: none; background: transparent; padding: .55rem .75rem; font-size: 1rem; font-weight: 600; outline: none; }
+      .situacoes { margin-top: .75rem; display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: .4rem; }
+      .situacao { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .25rem; border: 1px solid var(--border); background: var(--surface); color: var(--dim); border-radius: .6rem; padding: .6rem .25rem; font-size: .82rem; line-height: 1.2; text-align: center; min-height: 3.4rem; }
+      @media (min-width: 640px) { .situacao { font-size: .9rem; } }
+      .situacao-on-purple { border-color: var(--purple-249); background: color-mix(in srgb, var(--purple-249) 14%, transparent); font-weight: 600; color: var(--purple-249); }
+      .situacao-on-warn { border-color: var(--warn-border); background: var(--warn-bg); font-weight: 600; color: var(--warn); }
+      .situacao-on-gray { border-color: var(--dim); background: color-mix(in srgb, var(--dim) 14%, transparent); font-weight: 600; color: var(--text); }
+      .btn-conforme { border: 1px solid var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); font-weight: 600; }
+      .detail-box { margin-top: .75rem; border-radius: .6rem; background: var(--surface); padding: .65rem; }
+      .detail-warn { border: 1px solid var(--warn-border); }
+      .detail-gray { border: 1px solid var(--dim); }
+      .detail-danger { border: 1px solid var(--danger); }
+      .detail-label { display: block; margin-bottom: .35rem; font-size: .9rem; font-weight: 600; }
+      .checklist { list-style: none; margin: .75rem 0 0; padding: 0; }
+      .checklist li { padding: .55rem 0; border-top: 1px solid var(--border); }
+      .checklist li:first-child { border-top: none; }
+      .item-name { font-size: .92rem; font-weight: 500; margin: 0 0 .4rem; }
+      .status-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: .3rem; max-width: 32rem; }
+      .status-btn { display: flex; align-items: center; justify-content: center; gap: .2rem; white-space: nowrap; border: 1px solid var(--border); border-radius: .6rem; padding: .45rem .25rem; font-size: .8rem; font-weight: 500; color: var(--dim); background: transparent; }
+      @media (max-width: 480px) { .status-btn { font-size: .74rem; padding: .45rem .1rem; gap: .12rem; } .status-btn .icon { width: 13px; height: 13px; } }
+      .status-ok { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, transparent); font-weight: 600; color: var(--ok); }
+      .status-nc { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent); font-weight: 600; color: var(--danger); }
+      .status-pend { border-color: var(--warn-border); background: var(--warn-bg); font-weight: 600; color: var(--warn); }
+      .quick-row { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .5rem; }
+      .quick { border: 1px solid var(--border); border-radius: 999px; padding: .3rem .65rem; font-size: .8rem; font-weight: 500; color: var(--dim); background: transparent; min-height: 2rem; }
+      .quick-on-danger { border-color: var(--danger); color: var(--danger); }
+      .quick-on-warn { border-color: var(--warn-border); color: var(--warn); }
+      .quick-on-gray { border-color: var(--dim); color: var(--dim); }
+      .bulk-box { margin-top: .75rem; border: 1px dashed var(--border); border-radius: .6rem; padding: .75rem; }
+      .pendencia { border: 1px solid var(--border); background: var(--surface-2); border-radius: .6rem; padding: .75rem; margin-top: .6rem; }
+      .pendencia:first-of-type { margin-top: 0; }
+      .uim-grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: .5rem; }
+      .uim-btn { display: flex; align-items: center; justify-content: center; gap: .5rem; border: 1px solid var(--border); border-radius: var(--radius); padding: .65rem .75rem; font-weight: 500; color: var(--dim); background: transparent; }
+      .uim-on-ok { border-color: var(--ok); color: var(--ok); }
+      .uim-on-warn { border-color: var(--warn); color: var(--warn); }
+      .foto-grid { list-style: none; margin: .75rem 0 0; padding: 0; display: grid; gap: .75rem; }
+      @media (min-width: 640px) { .foto-grid { grid-template-columns: minmax(0,1fr) minmax(0,1fr); } }
+      .foto-card { overflow: hidden; border: 1px solid var(--border); background: var(--surface-2); border-radius: .6rem; }
+      .foto-media { position: relative; }
+      .foto-media img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+      .foto-num { position: absolute; left: .5rem; top: .5rem; border-radius: 999px; background: rgba(0,0,0,.65); color: #fff; padding: .15rem .55rem; font-size: .75rem; font-weight: 600; }
+      .foto-remove { position: absolute; right: .5rem; top: .5rem; display: inline-flex; align-items: center; gap: .25rem; border-radius: 999px; background: rgba(0,0,0,.65); color: #fff; padding: .4rem .65rem; font-size: .75rem; font-weight: 600; min-height: 2rem; }
+      .foto-body { padding: .75rem; }
+      .empty-box { margin-top: .75rem; border: 1px dashed var(--border); background: var(--surface-2); border-radius: .6rem; padding: 1.25rem; text-align: center; color: var(--dim); }
+      .preview-card { overflow: hidden; border: 1px solid var(--border); background: var(--surface); border-radius: var(--radius); }
+      .preview-inner { padding: .9rem 1rem; }
+      .preview-eyebrow { font-family: var(--condensed); font-size: 1.15rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); margin: 0; }
+      .preview-meta { font-size: .9rem; margin: .3rem 0 0; overflow-wrap: anywhere; }
+      .preview-meta .k { font-weight: 500; color: var(--dim); }
+      .email-body { margin: .8rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; font-size: .92rem; line-height: 1.55; }
+      .small-dim { font-size: .88rem; color: var(--dim); }
+      .hist-stats { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: .5rem; }
+      .hist-stat { border: 1px solid var(--border); background: var(--surface); border-radius: var(--radius); padding: .75rem .5rem; text-align: center; }
+      .hist-stat .value { font-family: var(--condensed); font-size: 2.3rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+      .hist-stat .name { margin-top: .25rem; font-size: .75rem; color: var(--dim); }
+      .hist-item { border: 1px solid var(--border); background: var(--surface); border-radius: var(--radius); padding: 1rem; margin-top: .75rem; }
+      .hist-title { font-family: var(--condensed); font-size: 1.45rem; font-weight: 600; line-height: 1.05; margin: 0; }
+      .hist-resumo { margin: .5rem 0 0; font-size: .9rem; color: var(--dim); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+      @media (min-width: 640px) { .hist-search { grid-template-columns: minmax(0,1fr) 12rem !important; } }
+      .hist-thumbs { margin-top: .75rem; display: flex; gap: .5rem; flex-wrap: wrap; }
+      .hist-thumbs img { width: 4rem; height: 4rem; border-radius: .6rem; border: 1px solid var(--border); object-fit: cover; }
+      .hist-more { width: 4rem; height: 4rem; display: flex; align-items: center; justify-content: center; border-radius: .6rem; border: 1px solid var(--border); background: var(--surface-2); font-size: .9rem; font-weight: 600; color: var(--dim); }
+      footer.credit { margin-top: 2rem; border-top: 1px solid var(--border); padding-top: 1rem; }
+      .credit-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; }
+      .credit-text { font-size: .9rem; color: var(--dim); margin: 0; }
+      .credit-text strong { color: var(--text); }
+      details.sobre summary { display: inline-flex; align-items: center; gap: .4rem; cursor: pointer; list-style: none; border: 1px solid var(--border); background: var(--surface); border-radius: .6rem; padding: .45rem .75rem; font-size: .9rem; font-weight: 500; }
+      details.sobre summary::-webkit-details-marker { display: none; }
+      .sobre-box { margin-top: .5rem; max-width: 38rem; border: 1px solid var(--border); background: var(--surface); border-radius: var(--radius); padding: 1rem; font-size: .92rem; line-height: 1.6; }
+      .action-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; border-top: 1px solid var(--border); background: var(--surface); padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
+      .action-grid { max-width: 72rem; margin: 0 auto; display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: .5rem; padding: .75rem 1rem; }
+      .action-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .15rem; min-width: 0; border-radius: var(--radius); padding: .55rem .5rem; font-size: .9rem; font-weight: 600; line-height: 1.2; text-align: center; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+      @media (min-width: 640px) { .action-btn { flex-direction: row; gap: .5rem; padding: .8rem 1rem; font-size: 1rem; } }
+      .action-copy { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+      .action-pdf { background: var(--accent-2); border-color: var(--accent-2); color: var(--on-accent-2); }
+      .pdf-panel { position: fixed; left: 0; right: 0; z-index: 40; padding: 0 1rem; bottom: calc(6.2rem + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px))); }
+      .pdf-panel.no-bar { bottom: calc(1rem + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px))); }
+      .pdf-panel-inner { max-width: 72rem; margin: 0 auto; overflow: hidden; border: 1px solid var(--border); background: var(--surface); border-radius: var(--radius); box-shadow: 0 12px 32px rgba(0,0,0,.22); }
+      .pdf-panel-body { padding: .9rem 1rem; }
+      .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+      .help-btn { border-radius: 999px; padding: .4rem; color: var(--dim); min-height: 2.25rem; min-width: 2.25rem; }
+      .link-btn { font-size: .9rem; font-weight: 500; color: var(--accent); padding: .4rem .2rem; }
+      @media print { .action-bar, .pdf-panel, .tabs { display: none !important; } .wrap { padding-bottom: 1rem; } }
+    </style>
+  </head>
+  <body>
+    <div class="palette-line" aria-hidden="true"></div>
+    <div id="app"></div>
+    <div id="pdf-panel-root"></div>
+    <div id="action-bar-root"></div>
+    <noscript><p style="padding:1rem">Este assistente precisa de JavaScript ativado no navegador para montar o flash report.</p></noscript>
+    <script>
+"use strict";
+/* ================= Constantes do posto ================= */
+var ITENS_POSTO = [
+  "Visual do Cutback",
+  "FBE Tail",
+  "FBE Tail + Aço Escovado",
+  "Ângulo do Chanfro PP",
+  "Ângulo do Bisel",
+  "Limpeza Interna",
+  "Chapelona Interna",
+  "EST",
+  "Marcações Externas (Chapelona + QR Codes Circunferenciais)",
+  "Tipagem",
+  "Etiquetas"
+];
+var DISPOSICOES_RAPIDAS = ["Retrabalho", "Segregado", "Liberado com concessão", "Sucata", "Aguardando disposição"];
+var MOTIVOS_PENDENCIA_RAPIDOS = ["Aguardando retorno", "Aguardando material", "Aguardando outro setor", "Aguardando liberação", "Verificar no próximo turno"];
+var OBSERVACOES_NAO_ACOMPANHADO_RAPIDAS = ["Horário de almoço", "Ausência momentânea do posto"];
+var DEFAULT_TUBE_PREFIX = "26 4";
+var PREFIX_OPTIONS = ["26 4", "26 1", "26 T"];
+var DEFAULT_RECIPIENTS = "Felipe Cunha; Raul Wolf Rego; Carlos Henrique Monteiro";
+var MAX_FOTOS = 12;
+var LS_HISTORY = "flashReportEquipe.history.v1";
+var LS_DRAFT = "flashReportEquipe.draft.v1";
+var LS_PREFS = "flashReportEquipe.prefs.v1";
+
+/* ================= Ícones (SVG inline, sem rede) ================= */
+var ICON_PATHS = {
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+  trash: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+  share: '<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="m16 6-4-4-4 4"/><path d="M12 2v13"/>',
+  save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/>',
+  camera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9"/><path d="M14.5 14.5 20 20"/><path d="M8.1 8.1 12 12"/>',
+  eyeOff: '<path d="M2 12s3.5-7 10-7c2 0 3.7.7 5.2 1.7"/><path d="M22 12s-3.5 7-10 7c-2 0-3.7-.7-5.2-1.7"/><path d="m3 3 18 18"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+  history: '<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
+  clipboard: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12h6"/><path d="M9 16h4"/>',
+  sparkles: '<path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+  chevDown: '<path d="m6 9 6 6 6-6"/>',
+  chevUp: '<path d="m18 15-6-6-6 6"/>',
+  filePlus: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="M9 15h6"/>',
+  alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  shield: '<path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10z"/><path d="m9 11.5 2 2 4-4"/>'
+};
+function icon(name, size) {
+  size = size || 18;
+  return '<svg class="icon" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICON_PATHS[name] || "") + "</svg>";
+}
+
+/* ================= Utilidades ================= */
+function esc(value) {
+  return String(value == null ? "" : value)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function todayISO() {
+  var now = new Date();
+  function pad(n) { return String(n).padStart(2, "0"); }
+  return now.getFullYear() + "-" + pad(now.getMonth() + 1) + "-" + pad(now.getDate());
+}
+function formatDate(iso) {
+  var parts = String(iso || "").split("-");
+  return parts.length === 3 && parts[0] && parts[1] && parts[2] ? parts[2] + "/" + parts[1] + "/" + parts[0] : String(iso || "");
+}
+function formatBytes(bytes) {
+  if (bytes < 1024) return bytes + " B";
+  if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + " KB";
+  return (bytes / (1024 * 1024)).toFixed(1).replace(".", ",") + " MB";
+}
+function clone(obj) { return JSON.parse(JSON.stringify(obj)); }
+function isTouchDevice() {
+  if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) return true;
+  if (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) return true;
+  return !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+}
+var TOUCH = isTouchDevice();
+
+/* ================= Prefixo do tubo ================= */
+function normalizeTubePrefix(prefix) { return String(prefix || "").trim().replace(/\s+/g, " "); }
+function escapeRegExp(text) { return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+function tubeRest(numero, rawPrefix) {
+  var prefix = normalizeTubePrefix(rawPrefix);
+  if (prefix === "" || String(numero).trim() === "") return null;
+  var pattern = new RegExp("^[\\s\\-./]*" + Array.from(prefix).map(function (ch) {
+    return /[\s-]/.test(ch) ? "[\\s\\-./]+" : escapeRegExp(ch);
+  }).join("") + "(?=$|[\\s\\-./])");
+  var match = pattern.exec(numero);
+  if (!match) return null;
+  return numero.slice(match[0].length).replace(/^[\s\-./]+/, "");
+}
+function completeTubeNumber(input, rawPrefix) {
+  var prefix = normalizeTubePrefix(rawPrefix);
+  var rest = String(input || "").trim();
+  if (rest === "") return "";
+  if (prefix !== "") {
+    var pattern = new RegExp("^[\\s\\-./]*" + Array.from(prefix).map(function (ch) {
+      return /[\s-]/.test(ch) ? "[\\s\\-./]*" : escapeRegExp(ch);
+    }).join("") + "([\\s\\-./]*)(.*)$", "s");
+    var match = pattern.exec(rest);
+    if (match) {
+      var separatorAfter = match[1] || "";
+      var remainder = match[2] || "";
+      var matchedPrefix = rest.slice(0, rest.length - separatorAfter.length - remainder.length);
+      if (/[\s\-./]/.test(matchedPrefix + separatorAfter)) {
+        rest = remainder.trim();
+        if (rest === "") return "";
+      }
+    }
+  }
+  rest = rest.replace(/\s+/g, " ").replace(/\s*-\s*/g, "-").replace(/^[\s\-./]+/, "");
+  if (rest === "") return "";
+  return prefix === "" ? rest : prefix + " " + rest;
+}
+function tubeSuffix(numero, prefix) {
+  var rest = tubeRest(numero, prefix);
+  return rest === null ? numero : rest;
+}
+function numeroFromSuffix(suffix, rawPrefix) {
+  var prefix = normalizeTubePrefix(rawPrefix);
+  var rest = String(suffix).replace(/^[\s\-./]+/, "");
+  if (rest.trim() === "") return "";
+  return prefix === "" ? rest : prefix + " " + rest;
+}
+
+/* ================= Modelo ================= */
+function blankTubo(numero) {
+  return {
+    numero: numero || "",
+    corteCompressao: false,
+    pendenciaGeral: false,
+    pendenciaGeralDescricao: "",
+    naoAcompanhado: false,
+    naoAcompanhadoObservacao: "",
+    itens: ITENS_POSTO.map(function (item) { return { item: item, status: "", disposicao: "", observacao: "" }; })
+  };
+}
+function normalizeTubo(tubo) {
+  tubo = tubo || {};
+  var itens = Array.isArray(tubo.itens) ? tubo.itens : [];
+  return {
+    numero: tubo.numero || "",
+    corteCompressao: !!tubo.corteCompressao,
+    pendenciaGeral: !!tubo.pendenciaGeral,
+    pendenciaGeralDescricao: tubo.pendenciaGeralDescricao || "",
+    naoAcompanhado: !!tubo.naoAcompanhado,
+    naoAcompanhadoObservacao: tubo.naoAcompanhadoObservacao || "",
+    itens: ITENS_POSTO.map(function (item) {
+      var found = null;
+      for (var i = 0; i < itens.length; i++) {
+        if (itens[i].item === item || (item === "Chapelona Interna" && itens[i].item === "Verniz na Chapelona Interna")) { found = itens[i]; break; }
+      }
+      return found
+        ? { item: item, status: found.status || "", disposicao: found.disposicao || "", observacao: found.observacao || "" }
+        : { item: item, status: "", disposicao: "", observacao: "" };
+    })
+  };
+}
+function blankDraft(prefs) {
+  prefs = prefs || {};
+  return {
+    id: null,
+    reportDate: todayISO(),
+    shiftLetter: prefs.shiftLetter || "",
+    startTime: prefs.startTime || "",
+    endTime: prefs.endTime || "",
+    recipients: DEFAULT_RECIPIENTS,
+    senderName: prefs.senderName || "",
+    senderRole: prefs.senderRole || "Verificação e Controle",
+    resumo: "",
+    tubos: [blankTubo()],
+    tubePrefix: prefs.tubePrefix != null ? prefs.tubePrefix : DEFAULT_TUBE_PREFIX,
+    descricaoPosto: "",
+    ocorrencias: "",
+    paradas: "",
+    seguranca: "",
+    pendencias: [{ texto: "", responsavel: "", prazo: "" }],
+    fotos: [],
+    uim: true
+  };
+}
+function exampleDraft() {
+  var d = blankDraft({});
+  d.shiftLetter = "B"; d.startTime = "19:00"; d.endTime = "07:00";
+  d.senderName = "Verificador (exemplo fictício)";
+  d.resumo = "Verificação do posto concluída conforme programado: 4 tubos registrados, 1 com não conformidade de etiquetagem contida no turno e 1 não acompanhado no horário de almoço.";
+  d.tubos = ["26 4 1001", "26 4 1002", "26 4 1003", "26 4 1004"].map(function (numero) {
+    var tubo = blankTubo(numero);
+    if (numero === "26 4 1004") {
+      tubo.naoAcompanhado = true;
+      tubo.naoAcompanhadoObservacao = "Horário de almoço";
+      return tubo;
+    }
+    tubo.itens = tubo.itens.map(function (i) {
+      if (numero === "26 4 1002" && i.item === "Etiquetas") {
+        return { item: i.item, status: "nao_conforme", disposicao: "Segregado para retrabalho de etiqueta", observacao: "Etiqueta fora do padrão" };
+      }
+      return { item: i.item, status: "conforme", disposicao: "", observacao: "" };
+    });
+    return tubo;
+  });
+  d.ocorrencias = "Etiqueta fora do padrão no tubo fictício 26 4 1002. Tubo segregado e identificado para retrabalho de etiqueta; demais tubos verificados liberados.";
+  d.paradas = "Parada de aproximadamente 25 minutos por ajuste de equipamento, sem impacto na liberação dos tubos.";
+  d.seguranca = "Sem incidentes.";
+  d.pendencias = [{ texto: "Retrabalho de etiqueta do tubo 26 4 1002 segregado", responsavel: "próximo turno", prazo: "início do turno seguinte" }];
+  d.uim = true;
+  return d;
+}
+function normalizeDraft(raw) {
+  var d = blankDraft({});
+  if (!raw || typeof raw !== "object") return d;
+  d.id = raw.id != null ? raw.id : null;
+  d.reportDate = raw.reportDate || todayISO();
+  d.shiftLetter = raw.shiftLetter || "";
+  d.startTime = raw.startTime || "";
+  d.endTime = raw.endTime || "";
+  d.recipients = DEFAULT_RECIPIENTS;
+  d.senderName = raw.senderName || "";
+  d.senderRole = raw.senderRole || "Verificação e Controle";
+  d.resumo = raw.resumo || "";
+  d.tubePrefix = raw.tubePrefix != null ? raw.tubePrefix : DEFAULT_TUBE_PREFIX;
+  d.tubos = Array.isArray(raw.tubos) && raw.tubos.length
+    ? raw.tubos.map(function (t) { var n = normalizeTubo(t); n.numero = completeTubeNumber(n.numero, d.tubePrefix); return n; })
+    : [blankTubo()];
+  d.descricaoPosto = raw.descricaoPosto || "";
+  d.ocorrencias = raw.ocorrencias || "";
+  d.paradas = raw.paradas || "";
+  d.seguranca = raw.seguranca || "";
+  d.pendencias = Array.isArray(raw.pendencias) && raw.pendencias.length
+    ? raw.pendencias.map(function (p) { return { texto: p.texto || "", responsavel: p.responsavel || "", prazo: p.prazo || "" }; })
+    : [{ texto: "", responsavel: "", prazo: "" }];
+  d.fotos = Array.isArray(raw.fotos)
+    ? raw.fotos.filter(function (f) { return f && f.dataUrl; }).map(function (f) {
+        return { dataUrl: f.dataUrl, legenda: f.legenda || "", associacao: f.associacao || "", width: f.width || 0, height: f.height || 0, sizeBytes: f.sizeBytes || 0 };
+      })
+    : [];
+  d.uim = raw.uim !== false;
+  return d;
+}
+
+/* ================= Resumo dos tubos ================= */
+function tuboRelevante(tubo) {
+  return tubo.numero.trim() !== "" || tubo.corteCompressao || tubo.pendenciaGeral || tubo.naoAcompanhado ||
+    tubo.itens.some(function (i) { return i.status !== ""; });
+}
+function resumirTubos(tubos) {
+  var relevantes = tubos.filter(tuboRelevante);
+  var porItem = {}, porItemPendente = {};
+  var conformes = 0, itensNc = 0, itensPendentes = 0, semMarcacao = 0;
+  var ncSemDisposicao = 0, pendenteSemMotivo = 0;
+  var corteCompressao = 0, pendenciaGeral = 0, pendenciaGeralSemDescricao = 0, naoAcompanhados = 0;
+  var categoriaPendentes = 0, categoriaNc = 0, incompletos = 0, comNcEPendente = 0;
+  relevantes.forEach(function (tubo) {
+    if (tubo.corteCompressao) { corteCompressao++; return; }
+    if (tubo.pendenciaGeral) {
+      pendenciaGeral++; categoriaPendentes++;
+      if (tubo.pendenciaGeralDescricao.trim() === "") pendenciaGeralSemDescricao++;
+      return;
+    }
+    if (tubo.naoAcompanhado) { naoAcompanhados++; return; }
+    var ncs = tubo.itens.filter(function (i) { return i.status === "nao_conforme"; });
+    var pendentes = tubo.itens.filter(function (i) { return i.status === "pendente"; });
+    var marcados = tubo.itens.filter(function (i) { return i.status !== ""; }).length;
+    if (ncs.length > 0 && pendentes.length > 0) comNcEPendente++;
+    if (ncs.length === 0 && pendentes.length === 0 && marcados === ITENS_POSTO.length) conformes++;
+    if (ncs.length > 0) categoriaNc++;
+    else if (pendentes.length > 0) categoriaPendentes++;
+    else if (marcados !== ITENS_POSTO.length) incompletos++;
+    itensNc += ncs.length;
+    itensPendentes += pendentes.length;
+    semMarcacao += ITENS_POSTO.length - marcados;
+    ncs.forEach(function (nc) {
+      porItem[nc.item] = (porItem[nc.item] || 0) + 1;
+      if (nc.disposicao.trim() === "") ncSemDisposicao++;
+    });
+    pendentes.forEach(function (p) {
+      porItemPendente[p.item] = (porItemPendente[p.item] || 0) + 1;
+      if (p.disposicao.trim() === "") pendenteSemMotivo++;
+    });
+  });
+  return {
+    relevantes: relevantes, total: relevantes.length,
+    corteCompressao: corteCompressao, pendenciaGeral: pendenciaGeral,
+    pendenciaGeralSemDescricao: pendenciaGeralSemDescricao, naoAcompanhados: naoAcompanhados,
+    liberados: conformes, categoriaPendentes: categoriaPendentes, categoriaNc: categoriaNc,
+    incompletos: incompletos, comNcEPendente: comNcEPendente,
+    itensNc: itensNc, itensPendentes: itensPendentes, semMarcacao: semMarcacao,
+    ncSemDisposicao: ncSemDisposicao, pendenteSemMotivo: pendenteSemMotivo,
+    porItem: Object.keys(porItem).map(function (k) { return [k, porItem[k]]; }),
+    porItemPendente: Object.keys(porItemPendente).map(function (k) { return [k, porItemPendente[k]]; })
+  };
+}
+function tuboConcluido(tubo) {
+  if (tubo.numero.trim() === "") return false;
+  if (tubo.corteCompressao || tubo.naoAcompanhado) return true;
+  if (tubo.pendenciaGeral) return tubo.pendenciaGeralDescricao.trim() !== "";
+  return tubo.itens.every(function (item) {
+    return item.status === "conforme" ||
+      ((item.status === "nao_conforme" || item.status === "pendente") && item.disposicao.trim() !== "");
+  });
+}
+function joinPt(parts) {
+  if (parts.length <= 1) return parts[0] || "";
+  return parts.slice(0, -1).join(", ") + " e " + parts[parts.length - 1];
+}
+/* Frase-resumo única das verificações (mesma redação no e-mail e no PDF). */
+function tubeSituationSummary(counts) {
+  var total = counts.total;
+  if (total === 0) return "";
+  var categories = [
+    { key: "liberados", count: counts.liberados, label: counts.liberados === 1 ? "liberado" : "liberados" },
+    { key: "corteCompressao", count: counts.corteCompressao, label: "para corte de compressão" },
+    { key: "pendentes", count: counts.pendentes, label: counts.pendentes === 1 ? "pendente" : "pendentes" },
+    { key: "naoConformes", count: counts.naoConformes, label: counts.naoConformes === 1 ? "não conforme" : "não conformes" },
+    { key: "naoAcompanhados", count: counts.naoAcompanhados, label: counts.naoAcompanhados === 1 ? "não acompanhado" : "não acompanhados" },
+    { key: "incompletos", count: counts.incompletos, label: "com checklist incompleto" }
+  ].filter(function (c) { return c.count > 0; });
+  if (categories.length === 1) {
+    var only = categories[0];
+    if (only.key === "liberados") return total === 1 ? "1 tubo verificado e liberado." : total + " tubos verificados e liberados.";
+    if (only.key === "pendentes") return total === 1 ? "1 tubo registrado, pendente." : total + " tubos registrados, todos pendentes.";
+    if (only.key === "naoConformes") return total === 1 ? "1 tubo registrado, não conforme." : total + " tubos registrados, todos não conformes.";
+    if (only.key === "corteCompressao") return total === 1 ? "1 tubo enviado para corte de compressão." : total + " tubos enviados para corte de compressão.";
+    if (only.key === "naoAcompanhados") return total === 1 ? "1 tubo registrado, não acompanhado." : total + " tubos registrados, nenhum acompanhado.";
+    if (only.key === "incompletos") return total === 1 ? "1 tubo com checklist incompleto." : total + " tubos com checklist incompleto.";
+  }
+  var parts = categories.map(function (c) { return c.count + " " + c.label; });
+  return total === 1 ? "1 tubo registrado: " + joinPt(parts) + "." : total + " tubos registrados: " + joinPt(parts) + ".";
+}
+
+/* ================= E-mail ================= */
+function buildSubject(d) {
+  return "Flash Report — Verificação e Controle — " + formatDate(d.reportDate) +
+    " — Turno " + (d.shiftLetter.trim() || "?") + " (" + d.startTime + "–" + d.endTime + ")";
+}
+function bulletLines(text, placeholder) {
+  var lines = String(text || "").split("\n").map(function (l) { return l.trim(); }).filter(Boolean);
+  if (lines.length === 0) return ["- " + placeholder];
+  return lines.map(function (l) { return l.indexOf("- ") === 0 ? l : "- " + l; });
+}
+function completedTubos(d) {
+  return d.tubos.map(function (t) {
+    var copy = clone(t);
+    copy.numero = completeTubeNumber(t.numero, d.tubePrefix);
+    return copy;
+  });
+}
+function buildEmailBody(d) {
+  var tubos = completedTubos(d);
+  var r = resumirTubos(tubos);
+  var verificacoesLines = [];
+  if (r.total > 0) {
+    verificacoesLines.push(tubeSituationSummary({
+      total: r.total, liberados: r.liberados, pendentes: r.categoriaPendentes,
+      naoConformes: r.categoriaNc, corteCompressao: r.corteCompressao,
+      naoAcompanhados: r.naoAcompanhados, incompletos: r.incompletos
+    }));
+    function numeroTubo(t) { return t.numero.trim() || "[sem número]"; }
+    function semPonto(texto) { return String(texto || "").trim().replace(/\.$/, ""); }
+    function detalhe(status) {
+      var out = [];
+      r.relevantes.forEach(function (tubo) {
+        if (tubo.corteCompressao || tubo.pendenciaGeral || tubo.naoAcompanhado) return;
+        tubo.itens.forEach(function (item) {
+          if (item.status !== status) return;
+          var disposicao = semPonto(item.disposicao) ||
+            (status === "nao_conforme" ? "[preencher disposição]" : "[preencher motivo da pendência]");
+          var observacao = semPonto(item.observacao);
+          out.push("- " + numeroTubo(tubo) + ", " + item.item + " — " + disposicao + "." +
+            (observacao ? " Obs.: " + observacao + "." : ""));
+        });
+      });
+      return out;
+    }
+    if (r.corteCompressao > 0) {
+      /* Explicação do corte uma única vez, no cabeçalho do grupo. */
+      verificacoesLines.push("Corte de compressão (pendência de ensaio, sem inspeção):");
+      r.relevantes.forEach(function (t) { if (t.corteCompressao) verificacoesLines.push("- " + numeroTubo(t)); });
+    }
+    if (r.pendenciaGeral > 0 || r.itensPendentes > 0) {
+      /* O rótulo interno "pendência geral" não aparece nas saídas. */
+      verificacoesLines.push("Pendentes:");
+      r.relevantes.forEach(function (t) {
+        if (t.pendenciaGeral && !t.corteCompressao) {
+          verificacoesLines.push("- " + numeroTubo(t) + ": " +
+            (semPonto(t.pendenciaGeralDescricao) || "[preencher descrição da pendência]") + ".");
+        }
+      });
+      verificacoesLines = verificacoesLines.concat(detalhe("pendente"));
+    }
+    if (r.itensNc > 0) {
+      verificacoesLines.push("Não conformidades:");
+      verificacoesLines = verificacoesLines.concat(detalhe("nao_conforme"));
+    }
+    if (r.naoAcompanhados > 0) {
+      verificacoesLines.push(r.naoAcompanhados === 1 ? "Não acompanhado:" : "Não acompanhados:");
+      r.relevantes.forEach(function (t) {
+        if (t.naoAcompanhado && !t.corteCompressao && !t.pendenciaGeral) {
+          var obs = semPonto(t.naoAcompanhadoObservacao);
+          verificacoesLines.push("- " + numeroTubo(t) +
+            (obs ? " (" + obs.charAt(0).toLowerCase() + obs.slice(1) + ")" : ""));
+        }
+      });
+    }
+    if (r.semMarcacao > 0 && r.incompletos === 0) {
+      verificacoesLines.push(r.semMarcacao === 1
+        ? "1 item sem marcação no checklist."
+        : r.semMarcacao + " itens sem marcação no checklist.");
+    }
+  }
+  if (verificacoesLines.length === 0) {
+    verificacoesLines.push("- [preencher os tubos verificados no posto e o checklist de itens]");
+  }
+  var pendencias = d.pendencias.filter(function (p) {
+    return p.texto.trim() || p.responsavel.trim() || p.prazo.trim();
+  });
+  var pendenciasLines = pendencias.length === 0
+    ? ["- [preencher — ou registrar “Sem pendências.”]"]
+    : pendencias.map(function (p) {
+        var partes = [];
+        if (p.responsavel.trim()) partes.push("responsável: " + p.responsavel.trim());
+        if (p.prazo.trim()) partes.push("prazo: " + p.prazo.trim());
+        var texto = p.texto.trim() || "[pendência]";
+        return partes.length ? "- " + texto + " — " + partes.join(" — ") : "- " + texto;
+      });
+  var sections = [
+    ["Prezados,"],
+    ["Segue o flash report do turno de " + formatDate(d.reportDate) + ", Letra " +
+      (d.shiftLetter.trim() || "?") + ", das " + d.startTime + " às " + d.endTime + "."],
+    ["Resumo"].concat(bulletLines(d.resumo, "[preencher o essencial do turno]")),
+    ["Verificações realizadas"].concat(verificacoesLines)
+  ];
+  if (d.descricaoPosto.trim() !== "") {
+    sections.push(["Descrição do Posto", d.descricaoPosto.trim()]);
+  }
+  sections.push(["Ocorrências / não conformidades"].concat(
+    bulletLines(d.ocorrencias, "[preencher — ou registrar “Sem ocorrências no turno.”]")));
+  sections.push(["Paradas e impactos"].concat(
+    bulletLines(d.paradas, "[preencher — ou registrar “Sem paradas relevantes.”]")));
+  sections.push(["Segurança"].concat(
+    bulletLines(d.seguranca, "[preencher — ou registrar “Sem incidentes.”]")));
+  sections.push(["Pendências / passagem de turno"].concat(pendenciasLines));
+  sections.push(["Registro no UIM: " + (d.uim ? "realizado" : "não realizado") + "."]);
+  var assinatura = ["Atenciosamente,", d.senderName.trim() || "[seu nome]"];
+  if (d.senderRole.trim()) assinatura.push(d.senderRole.trim());
+  sections.push(assinatura);
+  return sections.map(function (s) { return s.join("\n"); }).join("\n\n");
+}
+
+/* ================= Anotações brutas: organização local =================
+   Sem IA e sem servidor: cada trecho das anotações é distribuído para uma
+   seção por palavras-chave simples. É só uma sugestão local revisável —
+   nada é inventado e nenhum número é criado. */
+function organizeNotes(notes) {
+  var chunks = [];
+  String(notes || "").split(/\n+/).forEach(function (line) {
+    line.split(/([.!?])\s+(?=[A-ZÀ-Ú0-9])/).reduce(function (acc, part, idx, arr) {
+      if (idx % 2 === 0) acc.push(part + (arr[idx + 1] || ""));
+      return acc;
+    }, []).forEach(function (c) { chunks.push(c); });
+  });
+  chunks = chunks
+    .map(function (c) { return c.trim().replace(/^[-•*]\s*/, ""); })
+    .filter(function (c) { return c.length > 1; });
+  var out = { resumo: [], ocorrencias: [], paradas: [], seguranca: [], pendencias: [], uim: null };
+  chunks.forEach(function (chunk) {
+    var t = chunk.toLowerCase();
+    if (/\buim\b/.test(t)) {
+      out.uim = !/(não|nao|pendente|falt)/.test(t);
+      if (chunk.replace(/\buim\b/gi, "").replace(/[^a-zà-ú]/gi, "").length <= 12) return;
+    }
+    if (/(seguran|incidente|acidente|quase acidente|sem incidentes|\bepi\b|risco)/.test(t)) out.seguranca.push(chunk);
+    else if (/(parada|parou|impacto|atraso|manuten|quebra|ajuste de equipamento|linha parada|produção parada)/.test(t)) out.paradas.push(chunk);
+    else if (/(próximo turno|proximo turno|passagem|fica para|ficou para|pendência para|pendencia para|verificar no próximo|retrabalho.*(próximo|amanhã))/.test(t)) out.pendencias.push(chunk);
+    else if (/(não conforme|nao conforme|\bnc\b|defeito|ocorrência|ocorrencia|segregad|retrabalho|sucata|concessão|concessao|reprovad|fora do padrão|fora do padrao|desvio|pendente|aguardando|corte de compressão|corte de compressao|não acompanhado|nao acompanhado)/.test(t)) out.ocorrencias.push(chunk);
+    else out.resumo.push(chunk);
+  });
+  function joinSentences(list) {
+    return list.map(function (s) {
+      var clean = s.trim();
+      clean = clean.charAt(0).toUpperCase() + clean.slice(1);
+      if (!/[.!?]$/.test(clean)) clean += ".";
+      return clean;
+    }).join(" ");
+  }
+  return {
+    resumo: joinSentences(out.resumo),
+    ocorrencias: joinSentences(out.ocorrencias),
+    paradas: joinSentences(out.paradas),
+    seguranca: joinSentences(out.seguranca),
+    pendencias: out.pendencias.map(function (s) {
+      var clean = s.trim().replace(/\.$/, "");
+      return { texto: clean.charAt(0).toUpperCase() + clean.slice(1), responsavel: "", prazo: "" };
+    }),
+    uim: out.uim
+  };
+}
+
+/* ================= Descrição do Posto (geração local) ================= */
+function hasDescricaoInput(d) {
+  return d.resumo.trim() !== "" ||
+    d.tubos.some(function (t) {
+      return t.corteCompressao || t.pendenciaGeral || t.naoAcompanhado ||
+        t.itens.some(function (i) { return i.status !== ""; });
+    }) ||
+    d.ocorrencias.trim() !== "" || d.paradas.trim() !== "" || d.seguranca.trim() !== "" ||
+    d.pendencias.some(function (p) { return p.texto.trim() !== ""; });
+}
+function ensurePeriod(text) {
+  var clean = String(text || "").trim().replace(/\s+/g, " ");
+  if (!clean) return "";
+  return /[.!?]$/.test(clean) ? clean : clean + ".";
+}
+function generateDescricaoLocal(d) {
+  var tubos = completedTubos(d);
+  var r = resumirTubos(tubos);
+  var sentences = [];
+  if (r.total > 0) {
+    sentences.push(tubeSituationSummary({
+      total: r.total, liberados: r.liberados, pendentes: r.categoriaPendentes,
+      naoConformes: r.categoriaNc, corteCompressao: r.corteCompressao,
+      naoAcompanhados: r.naoAcompanhados, incompletos: r.incompletos
+    }));
+    var detalhes = [];
+    r.relevantes.forEach(function (tubo) {
+      if (tubo.corteCompressao || tubo.pendenciaGeral || tubo.naoAcompanhado) return;
+      tubo.itens.forEach(function (item) {
+        if (item.status === "nao_conforme") {
+          detalhes.push("tubo " + (tubo.numero.trim() || "[sem número]") + ", " + item.item +
+            " não conforme" + (item.disposicao.trim() ? " (" + item.disposicao.trim().replace(/\.$/, "") + ")" : ""));
+        } else if (item.status === "pendente") {
+          detalhes.push("tubo " + (tubo.numero.trim() || "[sem número]") + ", " + item.item +
+            " pendente" + (item.disposicao.trim() ? " (" + item.disposicao.trim().replace(/\.$/, "") + ")" : ""));
+        }
+      });
+    });
+    r.relevantes.forEach(function (tubo) {
+      if (tubo.pendenciaGeral && tubo.pendenciaGeralDescricao.trim()) {
+        detalhes.push("tubo " + (tubo.numero.trim() || "[sem número]") + " pendente: " +
+          tubo.pendenciaGeralDescricao.trim().replace(/\.$/, ""));
+      }
+    });
+    if (detalhes.length) sentences.push("Pontos de atenção: " + detalhes.join("; ") + ".");
+    if (r.corteCompressao > 0) {
+      sentences.push(r.corteCompressao === 1
+        ? "O tubo para corte de compressão saiu direto por pendência de ensaio, sem inspeção dos itens."
+        : "Os tubos para corte de compressão saíram direto por pendência de ensaio, sem inspeção dos itens.");
+    }
+    if (r.naoAcompanhados > 0) {
+      sentences.push(r.naoAcompanhados === 1
+        ? "Um tubo teve a liberação não acompanhada no posto."
+        : r.naoAcompanhados + " tubos tiveram a liberação não acompanhada no posto.");
+    }
+  } else if (d.resumo.trim()) {
+    sentences.push(ensurePeriod(d.resumo));
+  }
+  if (d.ocorrencias.trim() && !/^\s*sem ocorr[êe]ncias?\b/i.test(d.ocorrencias)) {
+    sentences.push(ensurePeriod(d.ocorrencias));
+  }
+  if (d.paradas.trim() && !/^\s*sem paradas?\b/i.test(d.paradas)) {
+    sentences.push(ensurePeriod(d.paradas));
+  }
+  if (d.seguranca.trim()) sentences.push(ensurePeriod(d.seguranca));
+  var pendencias = d.pendencias.filter(function (p) {
+    return p.texto.trim() && !/^\s*sem pend[êe]ncias?\b/i.test(p.texto);
+  });
+  if (pendencias.length) {
+    sentences.push("Para o próximo turno: " + pendencias.map(function (p) {
+      var texto = p.texto.trim().replace(/\.$/, "");
+      var extras = [];
+      if (p.responsavel.trim()) extras.push("responsável: " + p.responsavel.trim());
+      if (p.prazo.trim()) extras.push("prazo: " + p.prazo.trim());
+      return extras.length ? texto + " (" + extras.join(", ") + ")" : texto;
+    }).join("; ") + ".");
+  }
+  return sentences.filter(Boolean).join(" ");
+}
+
+/* Legenda da foto nas saídas: o rótulo interno não repete. */
+function fotoCaption(foto) {
+  var legenda = (foto.legenda || "").trim();
+  var associacao = (foto.associacao || "").trim();
+  var situacoes = [
+    [/pend[êe]ncia geral/i, "Pendente"],
+    [/tubo p\/ corte de compress[ãa]o/i, "Corte de compressão"]
+  ];
+  situacoes.forEach(function (pair) {
+    var segmento = new RegExp("\\s*[—–-]\\s*" + pair[0].source + "\\s*$", "i");
+    if (segmento.test(associacao)) {
+      associacao = associacao.replace(segmento, legenda ? "" : " — " + pair[1]);
+    } else if (new RegExp("^" + pair[0].source + "$", "i").test(associacao)) {
+      associacao = legenda ? "" : pair[1];
+    }
+  });
+  if (legenda && associacao) return associacao + " — " + legenda;
+  return legenda || associacao;
+}
+
+/* ================= PDF A4 gerado no navegador =================
+   Sem biblioteca externa: monta um PDF simples (Helvetica, WinAnsi) nas
+   cores do assistente — títulos azul escuro rgb(0,51,102), acento verde
+   rgb(0,153,0), linha verde-azul-magenta, matriz por temas com status
+   resumido, detalhe completo (Ensaio de Laboratório no corte), fotos ao
+   final em grade e rodapé com crédito e paginação. */
+var BLUE_295 = [0, 51, 102], BLUE_247 = [0, 0, 153], GREEN_355 = [0, 153, 0],
+  GREEN_340 = [0, 102, 51], MAGENTA_293 = [204, 0, 102], PURPLE_249 = [102, 0, 102],
+  TEAL_315 = [0, 102, 102], WARM_RED = [204, 41, 0], ORANGE_137 = [255, 153, 0],
+  ORANGE_TEXT = [138, 77, 0], GRAY_CG10 = [102, 102, 102], SLATE_600 = [71, 85, 105],
+  INK = [20, 24, 29], WHITE = [255, 255, 255], ROW_ALT = [240, 244, 248],
+  BOX_BG = [244, 247, 250], LINE_C = [195, 204, 214], GRID_LINE = [216, 224, 233];
+var PAGE_W = 595.28, PAGE_H = 841.89, MARGIN = 54;
+var CONTENT_W = PAGE_W - MARGIN * 2, RIGHT = PAGE_W - MARGIN;
+var TOP_FIRST = PAGE_H - 46, TOP_REST = PAGE_H - 80, BOTTOM = 68;
+
+var HELVETICA_WIDTHS = {
+  " ": 278, "!": 278, '"': 355, "#": 556, $: 556, "%": 889, "&": 667, "'": 222,
+  "(": 333, ")": 333, "*": 389, "+": 584, ",": 278, "-": 333, ".": 278, "/": 278,
+  ":": 278, ";": 278, "<": 584, "=": 584, ">": 584, "?": 556, "@": 1015,
+  "[": 278, "\\": 278, "]": 278, "^": 469, _: 556, "`": 222,
+  "{": 334, "|": 260, "}": 334, "~": 584,
+  A: 667, B: 667, C: 722, D: 722, E: 667, F: 611, G: 778, H: 722, I: 278,
+  J: 500, K: 667, L: 556, M: 833, N: 722, O: 778, P: 667, Q: 778, R: 722,
+  S: 667, T: 611, U: 722, V: 667, W: 944, X: 667, Y: 667, Z: 611,
+  a: 556, b: 556, c: 500, d: 556, e: 556, f: 278, g: 556, h: 556, i: 222,
+  j: 222, k: 500, l: 222, m: 833, n: 556, o: 556, p: 556, q: 556, r: 333,
+  s: 500, t: 278, u: 556, v: 500, w: 722, x: 500, y: 500, z: 500,
+  "—": 1000, "–": 556, "•": 350, "·": 278, "…": 1000,
+  "“": 333, "”": 333, "‘": 222, "’": 222
+};
+var HELVETICA_BOLD_WIDTHS = Object.assign({}, HELVETICA_WIDTHS, {
+  "!": 333, ",": 333, ".": 333, ":": 333, ";": 333, "?": 611,
+  A: 722, B: 722, C: 722, D: 722, J: 556, K: 722, L: 611,
+  b: 611, c: 556, e: 611, g: 611, h: 611, i: 278, j: 278, k: 556, l: 278,
+  m: 889, n: 611, o: 611, p: 611, q: 611, r: 389, s: 556, t: 333, u: 611,
+  v: 556, w: 778, x: 556, y: 556
+});
+function textWidth(text, size, bold) {
+  var widths = bold ? HELVETICA_BOLD_WIDTHS : HELVETICA_WIDTHS;
+  var units = 0;
+  Array.from(String(text)).forEach(function (ch) {
+    if (ch >= "0" && ch <= "9") units += 556;
+    else if (widths[ch] !== undefined) units += widths[ch];
+    else {
+      var base = ch.normalize("NFD").charAt(0);
+      units += widths[base] !== undefined ? widths[base] : 556;
+    }
+  });
+  return (units / 1000) * size;
+}
+function wrapText(text, maxWidth, size, bold) {
+  var lines = [];
+  String(text).split("\n").forEach(function (paragraph) {
+    var words = paragraph.trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0) return;
+    var current = "";
+    words.forEach(function (word) {
+      var candidate = current ? current + " " + word : word;
+      if (current && textWidth(candidate, size, bold) > maxWidth) {
+        lines.push(current);
+        current = word;
+        while (textWidth(current, size, bold) > maxWidth && current.length > 1) {
+          var cut = current.length - 1;
+          while (cut > 1 && textWidth(current.slice(0, cut), size, bold) > maxWidth) cut -= 1;
+          lines.push(current.slice(0, cut));
+          current = current.slice(cut);
+        }
+      } else {
+        current = candidate;
+      }
+    });
+    if (current) lines.push(current);
+  });
+  return lines;
+}
+function ellipsize(text, maxWidth, size, bold) {
+  if (textWidth(text, size, bold) <= maxWidth) return text;
+  var cut = text;
+  while (cut.length > 1 && textWidth(cut + "…", size, bold) > maxWidth) cut = cut.slice(0, -1);
+  return cut.replace(/\s+$/, "") + "…";
+}
+var WINANSI_EXTRA = { "—": 0x97, "–": 0x96, "“": 0x93, "”": 0x94, "‘": 0x91, "’": 0x92, "•": 0x95, "…": 0x85 };
+function pdfString(text) {
+  var out = "";
+  Array.from(String(text)).forEach(function (ch) {
+    var code = ch.codePointAt(0) || 63;
+    if (ch === "\\" || ch === "(" || ch === ")") out += "\\" + ch;
+    else if (code < 256) out += ch;
+    else if (WINANSI_EXTRA[ch] !== undefined) out += String.fromCharCode(WINANSI_EXTRA[ch]);
+    else out += "?";
+  });
+  return "(" + out + ")";
+}
+function colorOp(color, stroke) {
+  return (color[0] / 255).toFixed(3) + " " + (color[1] / 255).toFixed(3) + " " +
+    (color[2] / 255).toFixed(3) + " " + (stroke ? "RG" : "rg");
+}
+function PdfBuilder() { this.pages = [[]]; this.y = TOP_FIRST; }
+PdfBuilder.prototype.ops = function () { return this.pages[this.pages.length - 1]; };
+PdfBuilder.prototype.newPage = function () { this.pages.push([]); this.y = TOP_REST; };
+PdfBuilder.prototype.ensure = function (height) { if (this.y - height < BOTTOM) this.newPage(); };
+PdfBuilder.prototype.rect = function (x, yTop, w, h, fill) {
+  this.ops().push(colorOp(fill, false) + " " + x.toFixed(1) + " " + (yTop - h).toFixed(1) + " " + w.toFixed(1) + " " + h.toFixed(1) + " re f");
+};
+PdfBuilder.prototype.strokeRect = function (x, yTop, w, h, stroke, width) {
+  this.ops().push(colorOp(stroke, true) + " " + (width || 0.7) + " w " + x.toFixed(1) + " " + (yTop - h).toFixed(1) + " " + w.toFixed(1) + " " + h.toFixed(1) + " re S");
+};
+PdfBuilder.prototype.hLine = function (x, y, w, color, width) {
+  this.ops().push(colorOp(color, true) + " " + (width || 0.7) + " w " + x.toFixed(1) + " " + y.toFixed(1) + " m " + (x + w).toFixed(1) + " " + y.toFixed(1) + " l S");
+};
+PdfBuilder.prototype.line = function (x1, y1, x2, y2, color, width) {
+  this.ops().push(colorOp(color, true) + " " + (width || 1) + " w 1 J " + x1.toFixed(1) + " " + y1.toFixed(1) + " m " + x2.toFixed(1) + " " + y2.toFixed(1) + " l S");
+};
+PdfBuilder.prototype.circle = function (cx, cy, r, fill) {
+  var k = r * 0.5523;
+  function n(v) { return v.toFixed(1); }
+  this.ops().push(
+    colorOp(fill, false) + " " + n(cx - r) + " " + n(cy) + " m " +
+    n(cx - r) + " " + n(cy + k) + " " + n(cx - k) + " " + n(cy + r) + " " + n(cx) + " " + n(cy + r) + " c " +
+    n(cx + k) + " " + n(cy + r) + " " + n(cx + r) + " " + n(cy + k) + " " + n(cx + r) + " " + n(cy) + " c " +
+    n(cx + r) + " " + n(cy - k) + " " + n(cx + k) + " " + n(cy - r) + " " + n(cx) + " " + n(cy - r) + " c " +
+    n(cx - k) + " " + n(cy - r) + " " + n(cx - r) + " " + n(cy - k) + " " + n(cx - r) + " " + n(cy) + " c f");
+};
+PdfBuilder.prototype.text = function (x, y, value, size, font, color) {
+  this.ops().push("BT /" + font + " " + size + " Tf " + colorOp(color, false) + " " +
+    x.toFixed(1) + " " + y.toFixed(1) + " Td " + pdfString(value) + " Tj ET");
+};
+PdfBuilder.prototype.textRight = function (xRight, y, value, size, font, color) {
+  this.text(xRight - textWidth(value, size, font === "F2"), y, value, size, font, color);
+};
+PdfBuilder.prototype.paragraph = function (value, opts) {
+  opts = opts || {};
+  var x = opts.x !== undefined ? opts.x : MARGIN;
+  var width = opts.width !== undefined ? opts.width : CONTENT_W;
+  var size = opts.size || 10;
+  var leading = opts.leading || size * 1.45;
+  var font = opts.font || "F1";
+  var color = opts.color || INK;
+  var self = this;
+  var lines = wrapText(value, width, size, font === "F2");
+  lines.forEach(function (line) {
+    self.ensure(leading);
+    self.y -= leading;
+    self.text(x, self.y + leading - size, line, size, font, color);
+  });
+  return lines.length * leading;
+};
+PdfBuilder.prototype.image = function (index, x, yTop, w, h) {
+  this.ops().push("q " + w.toFixed(1) + " 0 0 " + h.toFixed(1) + " " + x.toFixed(1) + " " +
+    (yTop - h).toFixed(1) + " cm /Im" + (index + 1) + " Do Q");
+};
+PdfBuilder.prototype.paletteLine = function (yTop, height) {
+  var segments = [[GREEN_355, 0.3], [GREEN_340, 0.15], [BLUE_247, 0.2], [BLUE_295, 0.15], [MAGENTA_293, 0.2]];
+  var x = MARGIN;
+  var self = this;
+  segments.forEach(function (seg) {
+    var w = CONTENT_W * seg[1];
+    self.rect(x, yTop, w, height || 3, seg[0]);
+    x += w;
+  });
+};
+function sectionHeading(pdf, number, title, color) {
+  pdf.ensure(64);
+  pdf.y -= 22;
+  var baseline = pdf.y;
+  pdf.rect(MARGIN, baseline + 13, 20, 20, color);
+  pdf.text(MARGIN + (20 - textWidth(number, 11, true)) / 2, baseline - 1, number, 11, "F2", WHITE);
+  pdf.text(MARGIN + 28, baseline, title.toUpperCase(), 12, "F2", BLUE_295);
+  pdf.y = baseline - 11;
+  pdf.hLine(MARGIN, pdf.y, CONTENT_W, LINE_C, 0.7);
+  pdf.y -= 7;
+}
+function subHeading(pdf, title, color) {
+  pdf.ensure(44);
+  pdf.y -= 18;
+  pdf.text(MARGIN, pdf.y, title.toUpperCase(), 10.5, "F2", color);
+  pdf.y -= 6;
+}
+function bulletSection(pdf, value, placeholder, dot) {
+  var rawLines = String(value || "").split("\n")
+    .map(function (l) { return l.trim().replace(/^-\s*/, ""); }).filter(Boolean);
+  var items = rawLines.length ? rawLines : [placeholder];
+  var isPlaceholder = rawLines.length === 0;
+  items.forEach(function (item) {
+    wrapText(item, CONTENT_W - 16, 10).forEach(function (line, index) {
+      pdf.ensure(14.5);
+      pdf.y -= 14.5;
+      if (index === 0) pdf.circle(MARGIN + 4, pdf.y + 4.5, 2.4, dot);
+      pdf.text(MARGIN + 15, pdf.y + 4, line, 10, isPlaceholder ? "F3" : "F1", isPlaceholder ? GRAY_CG10 : INK);
+    });
+  });
+}
+function pdfTable(pdf, columns, rows, headerColor, cellStyle) {
+  var size = 9, leading = 12.5, padX = 7, padY = 4.5;
+  function drawHeader() {
+    var headerLines = columns.map(function (col) { return wrapText(col.title, col.width - padX * 2, size, true); });
+    var height = Math.max.apply(null, headerLines.map(function (l) { return l.length; })) * leading + padY * 2;
+    pdf.ensure(height + 4);
+    pdf.rect(MARGIN, pdf.y, CONTENT_W, height, headerColor);
+    var x = MARGIN;
+    columns.forEach(function (col, i) {
+      headerLines[i].forEach(function (line, li) {
+        var tx = col.align === "center" ? x + (col.width - textWidth(line, size, true)) / 2 : x + padX;
+        pdf.text(tx, pdf.y - padY - size - li * leading, line, size, "F2", WHITE);
+      });
+      x += col.width;
+    });
+    pdf.y -= height;
+  }
+  drawHeader();
+  rows.forEach(function (row, rowIndex) {
+    var cellLines = columns.map(function (col, i) { return wrapText(row[i] || "", col.width - padX * 2, size); });
+    var height = Math.max.apply(null, [1].concat(cellLines.map(function (l) { return l.length; }))) * leading + padY * 2;
+    if (pdf.y - height < BOTTOM) { pdf.newPage(); drawHeader(); }
+    if (rowIndex % 2 === 1) pdf.rect(MARGIN, pdf.y, CONTENT_W, height, ROW_ALT);
+    var x = MARGIN;
+    columns.forEach(function (col, i) {
+      var style = cellStyle ? cellStyle(rowIndex, i, row[i] || "") : null;
+      cellLines[i].forEach(function (line, li) {
+        var tx = col.align === "center"
+          ? x + (col.width - textWidth(line, size, !!(style && style.bold))) / 2
+          : x + padX;
+        pdf.text(tx, pdf.y - padY - size - li * leading, line, size,
+          style && style.bold ? "F2" : "F1", style ? style.color : INK);
+      });
+      x += col.width;
+    });
+    pdf.y -= height;
+    pdf.hLine(MARGIN, pdf.y, CONTENT_W, GRID_LINE, 0.5);
+  });
+}
+var ITEM_SHORT = {
+  "Visual do Cutback": "CUT", "FBE Tail": "FBE", "FBE Tail + Aço Escovado": "FBE+AE",
+  "Ângulo do Chanfro PP": "CHANF", "Ângulo do Bisel": "BISEL", "Limpeza Interna": "LIMP",
+  "Chapelona Interna": "CHAP", "Verniz na Chapelona Interna": "CHAP", "EST": "EST",
+  "Marcações Externas (Chapelona + QR Codes Circunferenciais)": "MARC",
+  "Marcações Externas": "MARC", "Tipagem": "TIP", "Etiquetas": "ETIQ"
+};
+function itemShort(item) {
+  var known = ITEM_SHORT[String(item).trim()];
+  if (known) return known;
+  var initials = String(item).replace(/[^\p{L}\p{N} ]/gu, " ").split(/\s+/).filter(Boolean)
+    .map(function (w) { return w.charAt(0).toUpperCase(); }).join("");
+  return (initials || String(item).trim().slice(0, 4) || "?").slice(0, 6);
+}
+function statusIcon(pdf, cx, cy, status) {
+  var r = 7;
+  if (status === "conforme") {
+    pdf.circle(cx, cy, r, GREEN_340);
+    pdf.line(cx - 3.4, cy + 0.2, cx - 1.1, cy - 2.6, WHITE, 1.6);
+    pdf.line(cx - 1.1, cy - 2.6, cx + 3.6, cy + 2.9, WHITE, 1.6);
+  } else if (status === "nao_conforme") {
+    pdf.circle(cx, cy, r, WARM_RED);
+    pdf.line(cx - 2.7, cy - 2.7, cx + 2.7, cy + 2.7, WHITE, 1.6);
+    pdf.line(cx - 2.7, cy + 2.7, cx + 2.7, cy - 2.7, WHITE, 1.6);
+  } else if (status === "pendente") {
+    pdf.circle(cx, cy, r, ORANGE_137);
+    pdf.line(cx, cy + 3.2, cx, cy - 1.2, WHITE, 1.9);
+    pdf.circle(cx, cy - 3.4, 1.15, WHITE);
+  } else {
+    pdf.circle(cx, cy, r, [226, 232, 238]);
+    pdf.line(cx - 2.8, cy, cx + 2.8, cy, GRAY_CG10, 1.4);
+  }
+}
+function matrixLegend(pdf, items, hasCorte, hasPendente, hasNaoAcompanhado) {
+  var padX = 12;
+  var legendText = items.map(function (item) { return itemShort(item) + " = " + item; }).join("  ·  ");
+  var legendLines = wrapText(legendText, CONTENT_W - padX * 2, 8.5);
+  var height = 12 + 16 + 6 + legendLines.length * 11.5 + 10 +
+    (hasCorte ? 13 : 0) + (hasPendente ? 13 : 0) + (hasNaoAcompanhado ? 13 : 0);
+  pdf.ensure(height + 6);
+  pdf.y -= 6;
+  var top = pdf.y;
+  pdf.rect(MARGIN, top, CONTENT_W, height, BOX_BG);
+  pdf.strokeRect(MARGIN, top, CONTENT_W, height, GRID_LINE, 0.7);
+  var statuses = [
+    { status: "conforme", label: "Conforme" },
+    { status: "nao_conforme", label: "Não conforme" },
+    { status: "pendente", label: "Pendente" },
+    { status: "", label: "Sem marcação" }
+  ];
+  var x = MARGIN + padX;
+  var iconCy = top - 12 - 8;
+  statuses.forEach(function (entry) {
+    statusIcon(pdf, x + 7, iconCy, entry.status);
+    pdf.text(x + 19, iconCy - 3.2, entry.label, 9, "F2", INK);
+    x += 19 + textWidth(entry.label, 9, true) + 22;
+  });
+  var lineY = top - 12 - 16 - 6;
+  legendLines.forEach(function (line) {
+    lineY -= 11.5;
+    pdf.text(MARGIN + padX, lineY + 3, line, 8.5, "F1", GRAY_CG10);
+  });
+  if (hasCorte) {
+    lineY -= 13;
+    pdf.text(MARGIN + padX, lineY + 3,
+      ellipsize("CORTE DE COMPRESSÃO = pendência de ensaio, sem inspeção.", CONTENT_W - padX * 2, 8.5, true),
+      8.5, "F2", PURPLE_249);
+  }
+  if (hasPendente) {
+    lineY -= 13;
+    pdf.text(MARGIN + padX, lineY + 3,
+      ellipsize("PENDENTE = aguardando retorno ou definição; descrição completa no detalhe.", CONTENT_W - padX * 2, 8.5, true),
+      8.5, "F2", ORANGE_TEXT);
+  }
+  if (hasNaoAcompanhado) {
+    lineY -= 13;
+    pdf.text(MARGIN + padX, lineY + 3,
+      ellipsize("NÃO ACOMPANHADO = liberação não acompanhada, sem inspeção.", CONTENT_W - padX * 2, 8.5, true),
+      8.5, "F2", SLATE_600);
+  }
+  pdf.y = top - height - 8;
+}
+function tubeGroup(tubo) {
+  if (tubo.corteCompressao) return "corte";
+  if (tubo.pendenciaGeral) return "pendentes";
+  if (tubo.naoAcompanhado) return "nao_acompanhados";
+  if (tubo.itens.some(function (i) { return i.status === "nao_conforme"; })) return "nao_conformes";
+  if (tubo.itens.some(function (i) { return i.status === "pendente"; })) return "pendentes";
+  if (tubo.itens.length > 0 && tubo.itens.every(function (i) { return i.status === "conforme"; })) return "liberados";
+  return "incompletos";
+}
+var TUBE_GROUPS = [
+  { key: "liberados", label: "Liberados", color: GREEN_340 },
+  { key: "corte", label: "Corte de compressão", color: PURPLE_249 },
+  { key: "pendentes", label: "Pendentes", color: ORANGE_TEXT },
+  { key: "nao_conformes", label: "Não conformes", color: WARM_RED },
+  { key: "nao_acompanhados", label: "Não acompanhados", color: SLATE_600 },
+  { key: "incompletos", label: "Checklist incompleto", color: GRAY_CG10 }
+];
+function checklistMatrix(pdf, tubos, items) {
+  var colTubo = 92;
+  var colItem = (CONTENT_W - colTubo) / Math.max(1, items.length);
+  var headerH = 26, groupH = 20, rowH = 18.5;
+  function drawHeader() {
+    pdf.ensure(headerH + groupH + rowH);
+    pdf.rect(MARGIN, pdf.y, CONTENT_W, headerH, TEAL_315);
+    pdf.text(MARGIN + 8, pdf.y - headerH / 2 - 3.2, "TUBO", 9, "F2", WHITE);
+    items.forEach(function (item, i) {
+      var label = itemShort(item);
+      var size = textWidth(label, 8, true) > colItem - 4 ? 7 : 8;
+      var x = MARGIN + colTubo + i * colItem;
+      pdf.text(x + (colItem - textWidth(label, size, true)) / 2,
+        pdf.y - headerH / 2 - size / 2 + 0.5, label, size, "F2", WHITE);
+    });
+    pdf.y -= headerH;
+  }
+  function drawGroupBand(label, count, color) {
+    if (pdf.y - groupH - rowH < BOTTOM) { pdf.newPage(); drawHeader(); }
+    pdf.rect(MARGIN, pdf.y, CONTENT_W, groupH, BOX_BG);
+    pdf.rect(MARGIN, pdf.y, 4, groupH, color);
+    pdf.text(MARGIN + 12, pdf.y - groupH / 2 - 3.4,
+      label.toUpperCase() + " (" + count + ")", 9.5, "F2", color);
+    pdf.y -= groupH;
+    pdf.hLine(MARGIN, pdf.y, CONTENT_W, GRID_LINE, 0.5);
+  }
+  function drawRow(tubo, rowIndex) {
+    if (pdf.y - rowH < BOTTOM) { pdf.newPage(); drawHeader(); }
+    var top = pdf.y;
+    if (rowIndex % 2 === 1) pdf.rect(MARGIN, top, CONTENT_W, rowH, ROW_ALT);
+    var numero = tubo.numero.trim() || "[sem número]";
+    var numSize = textWidth(numero, 9, true) > colTubo - 14 ? 7.5 : 9;
+    pdf.text(MARGIN + 8, top - rowH / 2 - 3.2,
+      ellipsize(numero, colTubo - 14, numSize, true), numSize, "F2", INK);
+    var statusResumido = tubo.corteCompressao
+      ? { label: "CORTE DE COMPRESSÃO", color: PURPLE_249 }
+      : tubo.pendenciaGeral
+        ? { label: "PENDENTE", color: ORANGE_TEXT }
+        : tubo.naoAcompanhado
+          ? { label: "NÃO ACOMPANHADO", color: SLATE_600 }
+          : null;
+    if (statusResumido) {
+      var size = textWidth(statusResumido.label, 8.5, true) > CONTENT_W - colTubo - 16 ? 7.5 : 8.5;
+      pdf.text(MARGIN + colTubo + 8, top - rowH / 2 - size / 2 + 0.5,
+        statusResumido.label, size, "F2", statusResumido.color);
+      pdf.line(MARGIN + colTubo, top, MARGIN + colTubo, top - rowH, GRID_LINE, 0.5);
+    } else {
+      var byItem = {};
+      tubo.itens.forEach(function (entry) { byItem[entry.item] = entry; });
+      items.forEach(function (item, i) {
+        var status = byItem[item] ? byItem[item].status : "";
+        statusIcon(pdf, MARGIN + colTubo + i * colItem + colItem / 2, top - rowH / 2, status);
+      });
+      for (var i = 0; i <= items.length; i++) {
+        var gx = MARGIN + colTubo + i * colItem;
+        pdf.line(gx, top, gx, top - rowH, GRID_LINE, 0.5);
+      }
+    }
+    pdf.y -= rowH;
+    pdf.hLine(MARGIN, pdf.y, CONTENT_W, GRID_LINE, 0.5);
+  }
+  drawHeader();
+  TUBE_GROUPS.forEach(function (group) {
+    var doGrupo = tubos.filter(function (t) { return tubeGroup(t) === group.key; });
+    if (doGrupo.length === 0) return;
+    drawGroupBand(group.label, doGrupo.length, group.color);
+    doGrupo.forEach(function (tubo, rowIndex) { drawRow(tubo, rowIndex); });
+  });
+}
+function checklistDetail(pdf, tubos) {
+  var buckets = { corte: [], pendente: [], nao_conforme: [], nao_acompanhado: [] };
+  tubos.forEach(function (tubo) {
+    var numero = tubo.numero.trim() || "[sem número]";
+    if (tubo.corteCompressao) {
+      buckets.corte.push({ row: [numero, "—", "Corte de compressão", "Ensaio de Laboratório"], status: "corte" });
+      return;
+    }
+    if (tubo.pendenciaGeral) {
+      buckets.pendente.push({
+        row: [numero, "—", "Pendente",
+          (tubo.pendenciaGeralDescricao || "").trim() || "[preencher descrição da pendência]"],
+        status: "pendente"
+      });
+      return;
+    }
+    if (tubo.naoAcompanhado) {
+      var observacao = (tubo.naoAcompanhadoObservacao || "").trim();
+      buckets.nao_acompanhado.push({
+        row: [numero, "—", "Não acompanhado", observacao ? observacao + "; sem inspeção." : "Sem inspeção."],
+        status: "nao_acompanhado"
+      });
+      return;
+    }
+    tubo.itens.forEach(function (item) {
+      if (item.status !== "nao_conforme" && item.status !== "pendente") return;
+      var parts = [];
+      if (item.status === "nao_conforme") {
+        parts.push("Disposição: " + (item.disposicao.trim() || "[preencher disposição]"));
+      } else {
+        parts.push("Motivo: " + (item.disposicao.trim() || "[preencher motivo da pendência]"));
+      }
+      if (item.observacao.trim()) parts.push("Obs.: " + item.observacao.trim());
+      buckets[item.status].push({
+        row: [numero, item.item, item.status === "nao_conforme" ? "Não conforme" : "Pendente", parts.join(" — ")],
+        status: item.status
+      });
+    });
+  });
+  var entries = buckets.corte.concat(buckets.pendente, buckets.nao_conforme, buckets.nao_acompanhado);
+  var rows = entries.map(function (e) { return e.row; });
+  var statuses = entries.map(function (e) { return e.status; });
+  var detalhePartes = [];
+  if (buckets.corte.length) detalhePartes.push("corte de compressão");
+  if (buckets.pendente.length) detalhePartes.push("pendentes");
+  if (buckets.nao_conforme.length) detalhePartes.push("não conformes");
+  if (buckets.nao_acompanhado.length) detalhePartes.push("não acompanhados");
+  subHeading(pdf, detalhePartes.length === 0 ? "Detalhe"
+    : "Detalhe — " + (detalhePartes.length === 1 ? detalhePartes[0]
+      : detalhePartes.slice(0, -1).join(", ") + " e " + detalhePartes[detalhePartes.length - 1]), BLUE_295);
+  if (rows.length === 0) {
+    pdf.ensure(18);
+    pdf.y -= 15;
+    statusIcon(pdf, MARGIN + 7, pdf.y + 3.5, "conforme");
+    pdf.text(MARGIN + 20, pdf.y, "Nenhum item não conforme ou pendente neste turno.", 10, "F2", GREEN_340);
+    return;
+  }
+  pdfTable(pdf, [
+    { title: "Tubo", width: 80 },
+    { title: "Item", width: 128 },
+    { title: "Status", width: 76 },
+    { title: "Disposição / motivo / observação", width: CONTENT_W - 80 - 128 - 76 }
+  ], rows, BLUE_295, function (row, col) {
+    var status = statuses[row];
+    var statusColor = status === "corte" ? PURPLE_249
+      : status === "nao_acompanhado" ? SLATE_600
+      : status === "nao_conforme" ? WARM_RED : ORANGE_TEXT;
+    if (col === 2) return { color: statusColor, bold: true };
+    if (col === 3) return { color: statusColor, bold: false };
+    return null;
+  });
+}
+function flashReportPdfFilename(report) {
+  var letter = (report.shiftLetter.trim() || "A").replace(/[^A-Za-z0-9-]/g, "");
+  return "flash-report-" + report.reportDate + "-turno-" + (letter || "A") + ".pdf";
+}
+function buildFlashReportPdf(report, isExample, photos) {
+  photos = photos || [];
+  var pdf = new PdfBuilder();
+  var date = formatDate(report.reportDate);
+  var shift = "Turno " + (report.shiftLetter.trim() || "?") + " · " + report.startTime + "–" + report.endTime;
+  pdf.paletteLine(pdf.y, 3);
+  pdf.y -= 30;
+  pdf.text(MARGIN, pdf.y, "FLASH REPORT", 25, "F2", BLUE_295);
+  pdf.textRight(RIGHT, pdf.y, shift, 11.5, "F2", GREEN_340);
+  pdf.y -= 21;
+  pdf.text(MARGIN, pdf.y, "Verificação e Controle", 12.5, "F2", TEAL_315);
+  pdf.textRight(RIGHT, pdf.y, date, 11, "F1", GRAY_CG10);
+  pdf.y -= 13;
+  pdf.hLine(MARGIN, pdf.y, CONTENT_W, LINE_C, 0.8);
+  pdf.y -= 14;
+  if (isExample) {
+    pdf.rect(MARGIN, pdf.y, CONTENT_W, 26, [255, 241, 222]);
+    pdf.strokeRect(MARGIN, pdf.y, CONTENT_W, 26, ORANGE_137, 1);
+    pdf.text(MARGIN + 12, pdf.y - 17, "EXEMPLO FICTÍCIO — dados inventados, só para ver como fica.", 10, "F2", ORANGE_TEXT);
+    pdf.y -= 40;
+  }
+  var meta = [
+    ["Para:", report.recipients],
+    ["De:", [report.senderName.trim(), report.senderRole.trim()].filter(Boolean).join(" — ") || "[seu nome]"],
+    ["Assunto:", buildSubject(report)]
+  ];
+  var metaPad = 12, metaLabelW = 58;
+  var metaLines = meta.map(function (pair) { return wrapText(pair[1], CONTENT_W - metaPad * 2 - metaLabelW, 10); });
+  var metaHeight = metaLines.reduce(function (sum, lines) { return sum + Math.max(1, lines.length); }, 0) * 14.5 + metaPad * 2 - 4;
+  pdf.ensure(metaHeight + 8);
+  var metaTop = pdf.y;
+  pdf.rect(MARGIN, metaTop, CONTENT_W, metaHeight, BOX_BG);
+  pdf.strokeRect(MARGIN, metaTop, CONTENT_W, metaHeight, GRID_LINE, 0.7);
+  var metaY = metaTop - metaPad - 6;
+  meta.forEach(function (pair, i) {
+    metaLines[i].forEach(function (line, li) {
+      if (li === 0) pdf.text(MARGIN + metaPad, metaY, pair[0], 10, "F2", BLUE_295);
+      pdf.text(MARGIN + metaPad + metaLabelW, metaY, line, 10, "F1", INK);
+      metaY -= 14.5;
+    });
+  });
+  pdf.y = metaTop - metaHeight - 12;
+  var hasOcorrencia = report.ocorrencias.trim() !== "" && !/^\s*sem ocorr[êe]ncias?\b/i.test(report.ocorrencias);
+  var ocorrenciaLabel = report.ocorrencias.trim() === "" ? "Não preenchido"
+    : hasOcorrencia ? "Com ocorrência" : "Sem ocorrências";
+  var realPendencias = report.pendencias.filter(function (p) {
+    return p.texto.trim() !== "" && !/^\s*sem pend[êe]ncias?\b/i.test(p.texto);
+  });
+  var statusBoxes = [
+    { label: "Ocorrências", value: ocorrenciaLabel, color: hasOcorrencia ? WARM_RED : GREEN_340 },
+    { label: "Pendências", value: realPendencias.length === 0 ? "Sem pendências" : realPendencias.length + " pendência(s)",
+      color: realPendencias.length === 0 ? GREEN_340 : ORANGE_TEXT },
+    { label: "Registro no UIM", value: report.uim ? "Realizado" : "Não realizado",
+      color: report.uim ? GREEN_340 : ORANGE_TEXT }
+  ];
+  var boxGap = 8, boxW = (CONTENT_W - boxGap * 2) / 3, boxH = 42;
+  pdf.ensure(boxH + 6);
+  statusBoxes.forEach(function (box, i) {
+    var x = MARGIN + i * (boxW + boxGap);
+    pdf.rect(x, pdf.y, boxW, boxH, BOX_BG);
+    pdf.strokeRect(x, pdf.y, boxW, boxH, GRID_LINE, 0.7);
+    pdf.rect(x, pdf.y, boxW, 3.5, box.color);
+    pdf.text(x + 11, pdf.y - 19, box.label.toUpperCase(), 8, "F2", GRAY_CG10);
+    pdf.text(x + 11, pdf.y - 35, ellipsize(box.value, boxW - 22, 11, true), 11, "F2", box.color);
+  });
+  pdf.y -= boxH + 2;
+  var sectionNumber = 1;
+  function nextSectionNumber() { return String(sectionNumber++); }
+  sectionHeading(pdf, nextSectionNumber(), "Resumo", BLUE_295);
+  if (/^\s*-\s/m.test(report.resumo)) {
+    bulletSection(pdf, report.resumo, "[preencher o essencial do turno]", BLUE_295);
+  } else if (report.resumo.trim() !== "") {
+    pdf.paragraph(report.resumo.trim(), { size: 10, leading: 14.5 });
+  } else {
+    bulletSection(pdf, "", "[preencher o essencial do turno]", BLUE_295);
+  }
+  sectionHeading(pdf, nextSectionNumber(), "Verificações realizadas — posto", TEAL_315);
+  var tubos = report.tubos.filter(tuboRelevante);
+  if (tubos.length === 0) {
+    bulletSection(pdf, "", "[preencher os tubos verificados no posto e o checklist de itens]", TEAL_315);
+  } else {
+    var r = resumirTubos(tubos);
+    var itensResumo = [];
+    if (r.itensNc > 0) itensResumo.push(r.itensNc === 1 ? "1 item não conforme" : r.itensNc + " itens não conformes");
+    if (r.itensPendentes > 0) itensResumo.push(r.itensPendentes === 1 ? "1 item pendente" : r.itensPendentes + " itens pendentes");
+    pdf.paragraph(tubeSituationSummary({
+      total: r.total, liberados: r.liberados, pendentes: r.categoriaPendentes,
+      naoConformes: r.categoriaNc, corteCompressao: r.corteCompressao,
+      naoAcompanhados: r.naoAcompanhados, incompletos: r.incompletos
+    }) + (itensResumo.length ? " Itens: " + itensResumo.join(" e ") + "." : ""),
+      { size: 10, leading: 14.5, font: "F2", color: INK });
+    var items = [];
+    tubos.forEach(function (tubo) {
+      if (tubo.corteCompressao || tubo.pendenciaGeral || tubo.naoAcompanhado) return;
+      tubo.itens.forEach(function (entry) { if (items.indexOf(entry.item) === -1) items.push(entry.item); });
+    });
+    var hasPendente = r.categoriaPendentes > 0 || r.itensPendentes > 0;
+    if (items.length > 0) {
+      matrixLegend(pdf, items, r.corteCompressao > 0, hasPendente, r.naoAcompanhados > 0);
+    } else {
+      if (r.corteCompressao > 0) {
+        pdf.paragraph("Corte de compressão: pendência de ensaio, sem inspeção.",
+          { size: 9, leading: 13, font: "F2", color: PURPLE_249 });
+      }
+      if (hasPendente) {
+        pdf.paragraph("Pendente: aguardando retorno ou definição; descrição completa no detalhe.",
+          { size: 9, leading: 13, font: "F2", color: ORANGE_TEXT });
+      }
+      if (r.naoAcompanhados > 0) {
+        pdf.paragraph("Não acompanhado: liberação não acompanhada, sem inspeção.",
+          { size: 9, leading: 13, font: "F2", color: SLATE_600 });
+      }
+    }
+    checklistMatrix(pdf, tubos, items);
+    checklistDetail(pdf, tubos);
+  }
+  var descricaoPosto = (report.descricaoPosto || "").trim();
+  if (descricaoPosto !== "") {
+    sectionHeading(pdf, nextSectionNumber(), "Descrição do Posto", BLUE_247);
+    if (/^\s*-\s/m.test(descricaoPosto)) bulletSection(pdf, descricaoPosto, "", BLUE_247);
+    else pdf.paragraph(descricaoPosto, { size: 10, leading: 14.5 });
+  }
+  sectionHeading(pdf, nextSectionNumber(), "Ocorrências / não conformidades", WARM_RED);
+  bulletSection(pdf, report.ocorrencias, "[preencher — ou registrar “Sem ocorrências no turno.”]",
+    hasOcorrencia ? WARM_RED : GREEN_340);
+  sectionHeading(pdf, nextSectionNumber(), "Paradas e impactos", ORANGE_137);
+  bulletSection(pdf, report.paradas, "[preencher — ou registrar “Sem paradas relevantes.”]", ORANGE_137);
+  sectionHeading(pdf, nextSectionNumber(), "Segurança", GREEN_340);
+  bulletSection(pdf, report.seguranca, "[preencher — ou registrar “Sem incidentes.”]", GREEN_340);
+  sectionHeading(pdf, nextSectionNumber(), "Pendências / passagem de turno", PURPLE_249);
+  var pendencias = report.pendencias.filter(function (p) {
+    return p.texto.trim() || p.responsavel.trim() || p.prazo.trim();
+  });
+  if (pendencias.length === 0) {
+    bulletSection(pdf, "", "[preencher — ou registrar “Sem pendências.”]", PURPLE_249);
+  } else {
+    pdf.y -= 2;
+    pdfTable(pdf, [
+      { title: "Pendência", width: 240 },
+      { title: "Responsável", width: 115 },
+      { title: "Prazo", width: CONTENT_W - 240 - 115 }
+    ], pendencias.map(function (p) {
+      return [p.texto.trim() || "[pendência]", p.responsavel.trim() || "—", p.prazo.trim() || "—"];
+    }), PURPLE_249, null);
+  }
+  sectionHeading(pdf, nextSectionNumber(), "Registro no UIM", BLUE_247);
+  pdf.ensure(18);
+  pdf.y -= 15;
+  statusIcon(pdf, MARGIN + 7, pdf.y + 3.5, report.uim ? "conforme" : "pendente");
+  pdf.text(MARGIN + 20, pdf.y,
+    report.uim ? "Registro no UIM: realizado." : "Registro no UIM: não realizado.",
+    10, "F2", report.uim ? GREEN_340 : ORANGE_TEXT);
+  pdf.ensure(76);
+  pdf.y -= 36;
+  pdf.hLine(MARGIN, pdf.y, 220, BLUE_295, 1);
+  pdf.y -= 17;
+  pdf.text(MARGIN, pdf.y, report.senderName.trim() || "[seu nome]", 11, "F2", INK);
+  if (report.senderRole.trim()) {
+    pdf.y -= 15;
+    pdf.text(MARGIN, pdf.y, report.senderRole.trim(), 10, "F1", GRAY_CG10);
+  }
+  if (photos.length > 0) {
+    pdf.ensure(320);
+    var fotosSectionNumber = nextSectionNumber();
+    sectionHeading(pdf, fotosSectionNumber, "Fotos", MAGENTA_293);
+    var single = photos.length === 1;
+    var gap = 14;
+    var cellW = single ? CONTENT_W : (CONTENT_W - gap) / 2;
+    var maxImgH = single ? 330 : 258;
+    var cells = photos.map(function (photo, index) {
+      var caption = fotoCaption(photo);
+      var captionText = caption ? "Foto " + (index + 1) + " — " + caption : "Foto " + (index + 1);
+      var captionLines = wrapText(captionText, cellW - 4, 8.8, true);
+      if (captionLines.length > 3) {
+        captionLines = captionLines.slice(0, 3);
+        captionLines[2] = ellipsize(captionLines[2] || "", cellW - 10, 8.8, true);
+      }
+      var scale = Math.min(cellW / Math.max(1, photo.width), maxImgH / Math.max(1, photo.height));
+      var imgW = Math.max(1, photo.width) * scale;
+      var imgH = Math.max(1, photo.height) * scale;
+      return { index: index, imgW: imgW, imgH: imgH, captionLines: captionLines,
+        height: imgH + 7 + captionLines.length * 11.5 };
+    });
+    var perRow = single ? 1 : 2;
+    for (var start = 0; start < cells.length; start += perRow) {
+      var rowCells = cells.slice(start, start + perRow);
+      var rowH = Math.max.apply(null, rowCells.map(function (c) { return c.height; }));
+      if (pdf.y - rowH < BOTTOM) {
+        pdf.newPage();
+        pdf.y -= 4;
+        pdf.text(MARGIN, pdf.y, fotosSectionNumber + ". FOTOS (CONTINUAÇÃO)", 11, "F2", BLUE_295);
+        pdf.y -= 9;
+        pdf.hLine(MARGIN, pdf.y, CONTENT_W, LINE_C, 0.7);
+        pdf.y -= 12;
+      }
+      var rowTop = pdf.y;
+      rowCells.forEach(function (cell, col) {
+        var cellX = MARGIN + col * (cellW + gap);
+        var imgX = cellX + (cellW - cell.imgW) / 2;
+        pdf.strokeRect(imgX - 0.7, rowTop + 0.7, cell.imgW + 1.4, cell.imgH + 1.4, LINE_C, 0.7);
+        pdf.image(cell.index, imgX, rowTop, cell.imgW, cell.imgH);
+        var captionY = rowTop - cell.imgH - 7;
+        cell.captionLines.forEach(function (line) {
+          captionY -= 11.5;
+          pdf.text(cellX + (cellW - textWidth(line, 8.8, true)) / 2, captionY + 3, line, 8.8, "F2", INK);
+        });
+      });
+      pdf.y = rowTop - rowH - 14;
+    }
+  }
+  var totalPages = pdf.pages.length;
+  pdf.pages.forEach(function (ops, index) {
+    var frame = new PdfBuilder();
+    frame.pages = [ops];
+    if (index > 0) {
+      frame.paletteLine(PAGE_H - 46, 3);
+      frame.text(MARGIN, PAGE_H - 64, "FLASH REPORT — Verificação e Controle", 9, "F2", BLUE_295);
+      frame.textRight(RIGHT, PAGE_H - 64, date + " · " + shift, 9, "F1", GRAY_CG10);
+    }
+    frame.paletteLine(54, 2);
+    frame.text(MARGIN, 41, "Flash Report — Verificação e Controle — " + date + " — " + shift, 8.5, "F1", GRAY_CG10);
+    frame.textRight(RIGHT, 41, "Página " + (index + 1) + " de " + totalPages, 8.5, "F1", GRAY_CG10);
+    frame.textRight(RIGHT, 29, "Gerado pelo Assistente de Flash Report · Gustavo Thomazzo", 7.5, "F1", GRAY_CG10);
+  });
+  return assemblePdf(pdf.pages, "Flash Report — " + date + " — " + shift, photos);
+}
+function bytesToBinaryString(bytes) {
+  var parts = [];
+  for (var i = 0; i < bytes.length; i += 8192) {
+    var part = "";
+    var end = Math.min(i + 8192, bytes.length);
+    for (var j = i; j < end; j++) part += String.fromCharCode(bytes[j] || 0);
+    parts.push(part);
+  }
+  return parts.join("");
+}
+function assemblePdf(pages, title, photos) {
+  photos = photos || [];
+  var objects = [];
+  var imageObjectIds = photos.map(function (_, i) { return 6 + i; });
+  var firstPageId = 6 + photos.length;
+  var pageObjectIds = pages.map(function (_, i) { return firstPageId + i * 2; });
+  var contentObjectIds = pages.map(function (_, i) { return firstPageId + 1 + i * 2; });
+  objects[1] = "<< /Type /Catalog /Pages 2 0 R >>";
+  objects[2] = "<< /Type /Pages /Kids [" + pageObjectIds.map(function (id) { return id + " 0 R"; }).join(" ") +
+    "] /Count " + pages.length + " >>";
+  objects[3] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
+  objects[4] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>";
+  objects[5] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>";
+  photos.forEach(function (photo, i) {
+    objects[imageObjectIds[i]] =
+      "<< /Type /XObject /Subtype /Image /Width " + photo.width + " /Height " + photo.height +
+      " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + photo.jpeg.length + " >>\n" +
+      "stream\n" + bytesToBinaryString(photo.jpeg) + "\nendstream";
+  });
+  var xObjects = photos.length
+    ? " /XObject << " + photos.map(function (_, i) { return "/Im" + (i + 1) + " " + imageObjectIds[i] + " 0 R"; }).join(" ") + " >>"
+    : "";
+  pages.forEach(function (ops, i) {
+    objects[pageObjectIds[i]] =
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + PAGE_W + " " + PAGE_H + "] " +
+      "/Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >>" + xObjects + " >> /Contents " +
+      contentObjectIds[i] + " 0 R >>";
+    var stream = ops.join("\n");
+    objects[contentObjectIds[i]] = "<< /Length " + stream.length + " >>\nstream\n" + stream + "\nendstream";
+  });
+  var infoId = firstPageId + pages.length * 2;
+  objects[infoId] = "<< /Title " + pdfString(title) + " /Creator (Assistente de Flash Report) >>";
+  var out = "%PDF-1.4\n%\xe2\xe3\xcf\xd3\n";
+  var offsets = [];
+  for (var id = 1; id < objects.length; id++) {
+    if (objects[id] === undefined) continue;
+    offsets[id] = out.length;
+    out += id + " 0 obj\n" + objects[id] + "\nendobj\n";
+  }
+  var xrefStart = out.length;
+  var count = objects.length;
+  out += "xref\n0 " + count + "\n0000000000 65535 f \n";
+  for (var k = 1; k < count; k++) {
+    out += String(offsets[k] || 0).padStart(10, "0") + " 00000 n \n";
+  }
+  out += "trailer\n<< /Size " + count + " /Root 1 0 R /Info " + infoId + " 0 R >>\nstartxref\n" + xrefStart + "\n%%EOF\n";
+  var bytes = new Uint8Array(out.length);
+  for (var m = 0; m < out.length; m++) bytes[m] = out.charCodeAt(m) & 0xff;
+  return new Blob([bytes], { type: "application/pdf" });
+}
+function dataUrlToBytes(dataUrl) {
+  var base64 = String(dataUrl).split(",")[1] || "";
+  var binary = atob(base64);
+  var bytes = new Uint8Array(binary.length);
+  for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+function generatePdfFile(report, isExample) {
+  var photos = (report.fotos || []).filter(function (f) { return f.dataUrl; }).map(function (foto) {
+    return {
+      legenda: foto.legenda, associacao: foto.associacao,
+      width: foto.width, height: foto.height,
+      jpeg: dataUrlToBytes(foto.dataUrl)
+    };
+  });
+  var blob = buildFlashReportPdf(report, isExample, photos);
+  var filename = flashReportPdfFilename(report);
+  var file = null;
+  try { file = new File([blob], filename, { type: "application/pdf" }); } catch (e) { file = null; }
+  return { filename: filename, blob: blob, file: file, fotos: photos.length };
+}
+function canSharePdf(file) {
+  try {
+    return !!file && typeof navigator.canShare === "function" && navigator.canShare({ files: [file] });
+  } catch (e) { return false; }
+}
+
+/* ================= Estado e armazenamento local =================
+   Histórico, rascunho e preferências ficam no localStorage DESTE aparelho.
+   Nada sai daqui: sem conta, sem servidor e sem envio automático. */
+function lsGet(key) {
+  try { var raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; }
+  catch (e) { return null; }
+}
+function lsSet(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); return true; }
+  catch (e) { return false; }
+}
+var prefs = lsGet(LS_PREFS) || {};
+var historyReports = lsGet(LS_HISTORY);
+if (!Array.isArray(historyReports)) historyReports = [];
+historyReports = historyReports.map(function (r) {
+  var d = normalizeDraft(r);
+  d.savedAt = r && r.savedAt ? r.savedAt : "";
+  return d;
+}).sort(function (a, b) {
+  return (b.reportDate + (b.savedAt || "")).localeCompare(a.reportDate + (a.savedAt || ""));
+});
+
+var state = {
+  tab: "novo",
+  draft: null,
+  isExample: false,
+  notice: "",
+  notes: "",
+  notesError: "",
+  suggestion: null,
+  applied: {},
+  descricaoError: "",
+  confirmRegenDescricao: false,
+  headerOpen: false,
+  showPostoHelp: false,
+  expanded: new Set([0]),
+  bulkNumeros: "",
+  photoBusy: "",
+  photoError: "",
+  pdfBusy: false,
+  pdfReady: null,
+  emailCopied: false,
+  subjectCopied: false,
+  historyQuery: "",
+  historyShift: "",
+  confirmDeleteId: null,
+  confirmNew: false
+};
+function expandedForTubos(tubos) {
+  var set = new Set();
+  tubos.forEach(function (t, i) { if (!tuboConcluido(t)) set.add(i); });
+  return set;
+}
+(function initDraft() {
+  var savedDraft = lsGet(LS_DRAFT);
+  if (savedDraft && savedDraft.draft) {
+    state.draft = normalizeDraft(savedDraft.draft);
+    state.isExample = false;
+    state.expanded = expandedForTubos(state.draft.tubos);
+    if (state.expanded.size === 0) state.expanded.add(0);
+  } else if (historyReports.length === 0 && !prefs.seenExample) {
+    state.draft = exampleDraft();
+    state.isExample = true;
+    state.expanded = new Set([0]);
+  } else {
+    state.draft = blankDraft(prefs);
+    state.isExample = false;
+    state.headerOpen = !state.draft.senderName;
+    state.expanded = new Set([0]);
+  }
+})();
+var draftSaveTimer = null;
+function autosaveDraft() {
+  if (state.isExample) return;
+  clearTimeout(draftSaveTimer);
+  draftSaveTimer = setTimeout(function () {
+    if (!lsSet(LS_DRAFT, { draft: state.draft })) {
+      /* Sem espaço com as fotos: guarda ao menos o texto do rascunho. */
+      var light = clone(state.draft);
+      light.fotos = light.fotos.map(function (f) {
+        return { dataUrl: "", legenda: f.legenda, associacao: f.associacao, width: f.width, height: f.height, sizeBytes: f.sizeBytes };
+      });
+      lsSet(LS_DRAFT, { draft: light });
+    }
+  }, 400);
+}
+function savePrefs() {
+  prefs.senderName = state.draft.senderName;
+  prefs.senderRole = state.draft.senderRole;
+  prefs.shiftLetter = state.draft.shiftLetter;
+  prefs.startTime = state.draft.startTime;
+  prefs.endTime = state.draft.endTime;
+  prefs.tubePrefix = state.draft.tubePrefix;
+  lsSet(LS_PREFS, prefs);
+}
+
+/* ================= Renderização ================= */
+function sectionHtml(number, title, color, hint, headerAction, inner) {
+  return '<section class="card"><div class="section-head">' +
+    '<span class="section-num" style="color:' + color + '" aria-hidden="true">' + number + "</span>" +
+    '<div style="flex:1 1 auto;min-width:0"><h2 class="section-title">' + esc(title) + "</h2>" +
+    (hint ? '<p class="section-hint">' + esc(hint) + "</p>" : "") + "</div>" +
+    (headerAction || "") + "</div>" + inner + "</section>";
+}
+function tubeStatsHtml(d) {
+  var r = resumirTubos(d.tubos);
+  var html = '<p class="small-dim" style="margin:0"><strong style="color:var(--text)">' + r.total +
+    " tubo(s)</strong> no posto · " + r.itensNc + " item(ns) reprovado(s) · " +
+    r.itensPendentes + " item(ns) pendente(s)" +
+    (r.pendenciaGeral > 0 ? " · " + r.pendenciaGeral + " tubo(s) com pendência geral" : "") +
+    (r.naoAcompanhados > 0 ? " · " + r.naoAcompanhados + " tubo(s) não acompanhado(s)" : "") +
+    (r.incompletos > 0 ? " · " + r.incompletos + " com checklist incompleto" : "") + "</p>";
+  var stats = [
+    { label: "Liberados", value: r.liberados, color: "var(--ok)" },
+    { label: "Pendentes", value: r.categoriaPendentes, color: "var(--warn)" },
+    { label: "Não conformes", value: r.categoriaNc, color: "var(--danger)" },
+    { label: "Corte de compressão", value: r.corteCompressao, color: "var(--purple-249)" },
+    { label: "Não acompanhados", value: r.naoAcompanhados, color: "var(--dim)" }
+  ];
+  html += '<div class="stats5">' + stats.map(function (s, i) {
+    return '<div class="stat' + (i === 4 ? " stat-last" : "") + '"><div class="value" style="color:' +
+      s.color + '">' + s.value + '</div><div class="name">' + esc(s.label) + "</div></div>";
+  }).join("") + "</div>";
+  if (r.comNcEPendente > 0) {
+    html += '<p class="small-dim" style="margin:.4rem 0 0;font-size:.8rem">Tubo com não conformidade e item pendente conta como não conforme nas situações acima; os itens pendentes dele continuam detalhados no e-mail e no PDF.</p>';
+  }
+  if (r.porItem.length || r.porItemPendente.length) {
+    html += '<div class="row" style="margin-top:.5rem;gap:.4rem">' +
+      r.porItem.map(function (pair) {
+        return '<span class="tag tag-danger">' + esc(pair[0]) + ": " + pair[1] + "× NC</span>";
+      }).join("") +
+      r.porItemPendente.map(function (pair) {
+        return '<span class="tag tag-warn">' + esc(pair[0]) + ": " + pair[1] + "× pendente</span>";
+      }).join("") + "</div>";
+  }
+  if (r.ncSemDisposicao > 0 || r.pendenteSemMotivo > 0 || r.pendenciaGeralSemDescricao > 0 || r.semMarcacao > 0) {
+    html += '<p class="warn-box">' +
+      (r.ncSemDisposicao > 0 ? r.ncSemDisposicao + " item(ns) não conforme(s) sem disposição. " : "") +
+      (r.pendenteSemMotivo > 0 ? r.pendenteSemMotivo + " item(ns) pendente(s) sem motivo. " : "") +
+      (r.pendenciaGeralSemDescricao > 0 ? r.pendenciaGeralSemDescricao + " tubo(s) com pendência geral sem descrição. " : "") +
+      (r.semMarcacao > 0 ? r.semMarcacao + " item(ns) ainda sem marcação." : "") + "</p>";
+  }
+  return html;
+}
+function tuboBadge(tubo) {
+  var ncs = tubo.itens.filter(function (i) { return i.status === "nao_conforme"; }).length;
+  var pendentes = tubo.itens.filter(function (i) { return i.status === "pendente"; }).length;
+  var marcados = tubo.itens.filter(function (i) { return i.status !== ""; }).length;
+  var completo = marcados === ITENS_POSTO.length;
+  if (tubo.corteCompressao) return { text: "P/ corte de compressão", cls: "badge-purple" };
+  if (tubo.pendenciaGeral) return { text: "Pendência geral", cls: "badge-warn" };
+  if (tubo.naoAcompanhado) return { text: "Não acompanhado", cls: "badge-gray" };
+  if (ncs > 0 || pendentes > 0) {
+    var parts = [];
+    if (ncs > 0) parts.push(ncs + " NC");
+    if (pendentes > 0) parts.push(pendentes + " pendente(s)");
+    return { text: parts.join(" · "), cls: ncs > 0 ? "badge-danger" : "badge-warn" };
+  }
+  if (completo) return { text: "Liberado", cls: "badge-ok" };
+  return { text: marcados + "/" + ITENS_POSTO.length + " marcados", short: marcados + "/" + ITENS_POSTO.length, cls: "" };
+}
+function quickChips(values, current, action, dataAttrs, onCls) {
+  return '<div class="quick-row">' + values.map(function (v) {
+    return '<button type="button" class="quick' + (current === v ? " " + onCls : "") +
+      '" data-action="' + action + '" ' + dataAttrs + ' data-value="' + esc(v) + '">' + esc(v) + "</button>";
+  }).join("") + "</div>";
+}
+function tuboHtml(d, tubo, tuboIndex) {
+  var numeroLabel = tubo.numero.trim() || "Tubo " + (tuboIndex + 1) + " (sem número)";
+  var badge = tuboBadge(tubo);
+  var isExpanded = state.expanded.has(tuboIndex);
+  if (!isExpanded) {
+    var ncs = tubo.itens.filter(function (i) { return i.status === "nao_conforme"; }).length;
+    var pendentes = tubo.itens.filter(function (i) { return i.status === "pendente"; }).length;
+    var completo = tubo.itens.every(function (i) { return i.status !== ""; });
+    var podeMarcarTodos = !tubo.corteCompressao && !tubo.pendenciaGeral && !tubo.naoAcompanhado &&
+      ncs === 0 && pendentes === 0 && !completo;
+    return '<div class="tubo tubo-collapsed"><div class="tubo-line">' +
+      '<button type="button" class="tubo-toggle" aria-expanded="false" aria-label="Expandir tubo ' + esc(numeroLabel) +
+      '" data-action="toggle-tubo" data-index="' + tuboIndex + '">' +
+      '<span class="tubo-numero">' + esc(numeroLabel) + "</span>" +
+      '<span class="badge ' + badge.cls + '">' + esc(badge.short || badge.text) + "</span>" +
+      icon("chevDown", 18) + "</button>" +
+      (podeMarcarTodos
+        ? '<button type="button" class="btn btn-sm btn-conforme" aria-label="Marcar todos conforme — tubo ' +
+          esc(numeroLabel) + '" data-action="marcar-todos" data-index="' + tuboIndex + '">' +
+          icon("check", 15) + " Conforme</button>"
+        : "") +
+      "</div></div>";
+  }
+  var prefix = normalizeTubePrefix(d.tubePrefix);
+  var html = '<div class="tubo"><div class="row" style="align-items:flex-end">' +
+    '<div style="flex:1 1 12rem;min-width:0"><label class="label" for="tubo-numero-' + tuboIndex + '">Número do Tubo</label>' +
+    '<div class="numero-field">' +
+    (prefix !== "" ? '<span class="numero-prefix" aria-hidden="true">' + esc(prefix) + "</span>" : "") +
+    '<input class="numero-input" id="tubo-numero-' + tuboIndex + '" data-tubo-numero="' + tuboIndex +
+    '" value="' + esc(tubeSuffix(tubo.numero, d.tubePrefix)) + '" maxlength="50" autocomplete="off" inputmode="numeric" ' +
+    'aria-label="' + (prefix !== "" ? "Restante do número do tubo " + (tuboIndex + 1) + ", prefixo " + esc(prefix) + " automático" : "Número do tubo " + (tuboIndex + 1)) +
+    '" placeholder="' + (prefix !== "" ? "Ex.: 1001" : "Ex.: 26 4 1001") + '" /></div></div>' +
+    '<span class="badge ' + badge.cls + '">' + esc(badge.text) + "</span>" +
+    '<button type="button" class="btn btn-sm" aria-expanded="true" aria-label="Recolher tubo ' + esc(numeroLabel) +
+    '" data-action="toggle-tubo" data-index="' + tuboIndex + '">' + icon("chevUp", 18) + "</button></div>";
+  html += '<div class="situacoes">' +
+    '<button type="button" class="situacao' + (tubo.corteCompressao ? " situacao-on-purple" : "") +
+    '" aria-pressed="' + tubo.corteCompressao + '" aria-label="Tubo P/ Corte de Compressão — tubo ' +
+    esc(tubo.numero.trim() || String(tuboIndex + 1)) + '" data-action="situacao" data-kind="corte" data-index="' + tuboIndex + '">' +
+    icon("scissors", 16) + "Corte de Compressão</button>" +
+    '<button type="button" class="situacao' + (tubo.pendenciaGeral ? " situacao-on-warn" : "") +
+    '" aria-pressed="' + tubo.pendenciaGeral + '" aria-label="Pendência geral — tubo ' +
+    esc(tubo.numero.trim() || String(tuboIndex + 1)) + '" data-action="situacao" data-kind="pendencia" data-index="' + tuboIndex + '">' +
+    icon("clock", 16) + "Pendência geral</button>" +
+    '<button type="button" class="situacao' + (tubo.naoAcompanhado ? " situacao-on-gray" : "") +
+    '" aria-pressed="' + tubo.naoAcompanhado + '" aria-label="Não acompanhado — tubo ' +
+    esc(tubo.numero.trim() || String(tuboIndex + 1)) + '" data-action="situacao" data-kind="naoacompanhado" data-index="' + tuboIndex + '">' +
+    icon("eyeOff", 16) + "Não acompanhado</button></div>";
+  html += '<div class="row" style="margin-top:.5rem">' +
+    (!tubo.corteCompressao && !tubo.pendenciaGeral && !tubo.naoAcompanhado
+      ? '<button type="button" class="btn btn-sm btn-conforme" data-action="marcar-todos" data-index="' + tuboIndex + '">' +
+        icon("check", 15) + " Marcar todos conforme</button>"
+      : "") +
+    '<button type="button" class="btn btn-sm" data-action="duplicar-tubo" data-index="' + tuboIndex + '">Duplicar resultado</button>' +
+    (d.tubos.length > 1
+      ? '<button type="button" class="btn btn-sm btn-danger" aria-label="Remover tubo ' +
+        esc(tubo.numero.trim() || String(tuboIndex + 1)) + '" data-action="remover-tubo" data-index="' + tuboIndex + '">' +
+        icon("trash", 15) + " Remover</button>"
+      : "") + "</div>";
+  if (tubo.corteCompressao) {
+    /* Sem campos extras, como aprovado. */
+  } else if (tubo.pendenciaGeral) {
+    html += '<div class="detail-box detail-warn">' +
+      '<label class="detail-label" style="color:var(--warn)" for="tubo-' + tuboIndex + '-pendencia-descricao">' +
+      "Descrição da pendência — por que está pendente e o que falta para concluir (obrigatória)</label>" +
+      quickChips(MOTIVOS_PENDENCIA_RAPIDOS, tubo.pendenciaGeralDescricao, "pendencia-geral-motivo",
+        'data-index="' + tuboIndex + '"', "quick-on-warn") +
+      '<textarea class="input' + (tubo.pendenciaGeralDescricao.trim() === "" ? " input-invalid-warn" : "") +
+      '" id="tubo-' + tuboIndex + '-pendencia-descricao" data-tubo-field="pendenciaGeralDescricao" data-index="' + tuboIndex +
+      '" maxlength="300" rows="2" placeholder="Ex.: aguardando definição da qualidade sobre a marcação; cobrado às 17h, verificar no próximo turno…">' +
+      esc(tubo.pendenciaGeralDescricao) + "</textarea></div>";
+  } else if (tubo.naoAcompanhado) {
+    html += '<div class="detail-box detail-gray">' +
+      '<label class="detail-label" style="color:var(--dim)" for="tubo-' + tuboIndex + '-naoacompanhado-obs">Observação (opcional)</label>' +
+      quickChips(OBSERVACOES_NAO_ACOMPANHADO_RAPIDAS, tubo.naoAcompanhadoObservacao, "naoacompanhado-obs",
+        'data-index="' + tuboIndex + '"', "quick-on-gray") +
+      '<textarea class="input" id="tubo-' + tuboIndex + '-naoacompanhado-obs" data-tubo-field="naoAcompanhadoObservacao" data-index="' + tuboIndex +
+      '" maxlength="300" rows="2" placeholder="Ex.: liberado no horário de almoço, sem acompanhamento…">' +
+      esc(tubo.naoAcompanhadoObservacao) + "</textarea></div>";
+  } else {
+    html += '<ul class="checklist">' + tubo.itens.map(function (item, itemIndex) {
+      var li = '<li><p class="item-name">' + esc(item.item) + "</p>" +
+        '<div class="status-grid" role="group" aria-label="Status de ' + esc(item.item) + " do tubo " +
+        esc(tubo.numero.trim() || String(tuboIndex + 1)) + '">' +
+        '<button type="button" class="status-btn' + (item.status === "conforme" ? " status-ok" : "") +
+        '" aria-pressed="' + (item.status === "conforme") + '" data-action="item-status" data-status="conforme" data-index="' +
+        tuboIndex + '" data-item="' + itemIndex + '">' + icon("check", 14) + " Conforme</button>" +
+        '<button type="button" class="status-btn' + (item.status === "nao_conforme" ? " status-nc" : "") +
+        '" aria-pressed="' + (item.status === "nao_conforme") + '" data-action="item-status" data-status="nao_conforme" data-index="' +
+        tuboIndex + '" data-item="' + itemIndex + '">' + icon("x", 14) + " Não conforme</button>" +
+        '<button type="button" class="status-btn' + (item.status === "pendente" ? " status-pend" : "") +
+        '" aria-pressed="' + (item.status === "pendente") + '" data-action="item-status" data-status="pendente" data-index="' +
+        tuboIndex + '" data-item="' + itemIndex + '">' + icon("clock", 14) + " Pendente</button></div>";
+      if (item.status === "nao_conforme") {
+        li += '<div class="detail-box detail-danger">' +
+          '<label class="detail-label" style="color:var(--danger)" for="tubo-' + tuboIndex + "-item-" + itemIndex + '-disposicao">' +
+          "Disposição da não conformidade (obrigatória)</label>" +
+          quickChips(DISPOSICOES_RAPIDAS, item.disposicao, "item-disposicao",
+            'data-index="' + tuboIndex + '" data-item="' + itemIndex + '"', "quick-on-danger") +
+          '<input class="input' + (item.disposicao.trim() === "" ? " input-invalid-danger" : "") +
+          '" id="tubo-' + tuboIndex + "-item-" + itemIndex + '-disposicao" data-item-field="disposicao" data-index="' + tuboIndex +
+          '" data-item="' + itemIndex + '" maxlength="300" value="' + esc(item.disposicao) +
+          '" placeholder="O que foi feito/destinado: retrabalho, segregação, concessão, sucata…" />' +
+          '<label class="label" style="margin-top:.5rem" for="tubo-' + tuboIndex + "-item-" + itemIndex + '-obs">Observação (opcional)</label>' +
+          '<input class="input" id="tubo-' + tuboIndex + "-item-" + itemIndex + '-obs" data-item-field="observacao" data-index="' + tuboIndex +
+          '" data-item="' + itemIndex + '" maxlength="300" value="' + esc(item.observacao) +
+          '" placeholder="Ex.: etiqueta fora do padrão, foto registrada" /></div>';
+      } else if (item.status === "pendente") {
+        li += '<div class="detail-box detail-warn">' +
+          '<label class="detail-label" style="color:var(--warn)" for="tubo-' + tuboIndex + "-item-" + itemIndex + '-motivo">' +
+          "Motivo da pendência — o que falta para concluir (obrigatório)</label>" +
+          quickChips(MOTIVOS_PENDENCIA_RAPIDOS, item.disposicao, "item-disposicao",
+            'data-index="' + tuboIndex + '" data-item="' + itemIndex + '"', "quick-on-warn") +
+          '<input class="input' + (item.disposicao.trim() === "" ? " input-invalid-warn" : "") +
+          '" id="tubo-' + tuboIndex + "-item-" + itemIndex + '-motivo" data-item-field="disposicao" data-index="' + tuboIndex +
+          '" data-item="' + itemIndex + '" maxlength="300" value="' + esc(item.disposicao) +
+          '" placeholder="Aguardando o quê/quem: retorno do laboratório, manutenção, liberação…" />' +
+          '<label class="label" style="margin-top:.5rem" for="tubo-' + tuboIndex + "-item-" + itemIndex + '-obs-pendente">Observação (opcional)</label>' +
+          '<input class="input" id="tubo-' + tuboIndex + "-item-" + itemIndex + '-obs-pendente" data-item-field="observacao" data-index="' + tuboIndex +
+          '" data-item="' + itemIndex + '" maxlength="300" value="' + esc(item.observacao) +
+          '" placeholder="Ex.: cobrado às 17h, foto registrada" /></div>';
+      } else if (item.observacao.trim() !== "") {
+        li += '<p class="small-dim" style="margin:.3rem 0 0">Obs.: ' + esc(item.observacao) + "</p>";
+      }
+      return li + "</li>";
+    }).join("") + "</ul>";
+  }
+  return html + "</div>";
+}
+function fotoAssociacaoOptions(d) {
+  var options = [];
+  d.tubos.forEach(function (tubo) {
+    var numero = tubo.numero.trim() || "[sem número]";
+    if (tubo.corteCompressao) { options.push("Tubo " + numero + " — Tubo P/ Corte de Compressão"); return; }
+    if (tubo.pendenciaGeral) { options.push("Tubo " + numero + " — Pendência geral"); return; }
+    if (tubo.naoAcompanhado) { options.push("Tubo " + numero + " — Não acompanhado"); return; }
+    tubo.itens.forEach(function (item) {
+      if (item.status === "nao_conforme" || item.status === "pendente") {
+        options.push("Tubo " + numero + " — " + item.item + " (" +
+          (item.status === "pendente" ? "pendente" : "não conforme") + ")");
+      }
+    });
+  });
+  return options;
+}
+
+function suggestionItemsHtml() {
+  if (!state.suggestion) return "";
+  var s = state.suggestion;
+  var items = [
+    { key: "resumo", title: "Resumo", content: s.resumo },
+    { key: "ocorrencias", title: "Ocorrências / não conformidades", content: s.ocorrencias },
+    { key: "paradas", title: "Paradas e impactos", content: s.paradas },
+    { key: "seguranca", title: "Segurança", content: s.seguranca },
+    { key: "pendencias", title: "Pendências / passagem de turno",
+      content: s.pendencias.map(function (p) { return p.texto; }).join("\n") },
+    { key: "uim", title: "Registro no UIM",
+      content: s.uim === null ? "" : s.uim ? "Realizado" : "Não realizado" }
+  ].filter(function (i) { return i.content.trim() !== ""; });
+  var html = '<div style="margin-top:1rem"><p style="margin:0;font-weight:500">' +
+    "Sugestão local — aplique só o que estiver certo:</p>";
+  if (items.length === 0) {
+    html += '<p class="small-dim">Não deu para organizar essas anotações por palavras-chave. ' +
+      "Detalhe um pouco mais ou preencha manualmente abaixo. Os tubos você lança na seção 2.</p>";
+  } else {
+    html += items.map(function (item) {
+      var applied = !!state.applied[item.key];
+      return '<div class="suggestion-item"><div class="row" style="justify-content:space-between;align-items:flex-start">' +
+        '<p style="margin:0;font-weight:500">' + esc(item.title) + "</p>" +
+        '<button type="button" class="btn btn-sm ' + (applied ? "" : "btn-primary") +
+        '" data-action="aplicar-sugestao" data-key="' + item.key + '">' +
+        (applied ? icon("check", 15) + " Aplicado" : "Aplicar") + "</button></div>" +
+        '<p class="body">' + esc(item.content) + "</p></div>";
+    }).join("");
+  }
+  return html + "</div>";
+}
+function montarHtml(d) {
+  var prefix = normalizeTubePrefix(d.tubePrefix);
+  var html = '<div class="layout"><div class="stack">';
+  if (state.isExample) {
+    html += '<div class="example-box"><h2>Exemplo fictício</h2>' +
+      "<p>O formulário veio preenchido com dados inventados (verificador e Turno B fictícios, tubos 26 4 1001 a 26 4 1004, um com Etiquetas não conforme e um não acompanhado) só para você ver como fica — repare que no número do tubo o prefixo 26 4 já vem automático e você digita só o restante. Inclusive a seção 9, Fotos, onde você anexa as fotos do turno. Limpe para montar o report real do seu turno.</p>" +
+      '<button type="button" class="btn btn-primary" style="margin-top:.75rem" data-action="limpar-exemplo">' +
+      icon("x", 16) + " Limpar exemplo e começar</button></div>";
+  }
+  /* Anotações brutas com organização local simples (sem IA). */
+  html += '<section class="card card-accent"><div class="row" style="gap:.5rem">' +
+    '<span style="color:var(--accent)">' + icon("sparkles", 20) + "</span>" +
+    '<h2 class="section-title">Começar pelas anotações brutas</h2></div>' +
+    '<p class="section-hint">Cole suas anotações do turno do jeito que estiverem. A organização é local, por palavras-chave simples e sem inventar números: ela sugere o preenchimento de cada seção para você revisar item a item. Os tubos você lança na seção 2.</p>' +
+    '<label class="label" style="margin-top:.75rem" for="notas">Anotações brutas do turno</label>' +
+    '<textarea class="input" id="notas" rows="4" placeholder="Ex.: Verificação concluída conforme programado. Etiqueta fora do padrão no tubo 1002, segregado para retrabalho. Parada de 25 min por ajuste de equipamento. Sem incidentes. UIM registrado.">' +
+    esc(state.notes) + "</textarea>" +
+    (state.notesError ? '<p class="error-box">' + esc(state.notesError) + "</p>" : "") +
+    '<button type="button" class="btn btn-primary" style="margin-top:.75rem" data-action="organizar-notas">' +
+    icon("sparkles", 18) + " Organizar anotações (sugestão local)</button>" +
+    suggestionItemsHtml() + "</section>";
+  /* Cabeçalho compacto */
+  html += '<div class="card" style="padding:.8rem 1rem"><div class="row" style="align-items:flex-end;gap:1rem">' +
+    '<div><label class="label" for="data">Data do turno</label>' +
+    '<input class="input" style="width:auto" id="data" type="date" data-bind="reportDate" value="' + esc(d.reportDate) + '" /></div>' +
+    '<p class="small-dim" id="header-summary" style="margin:0;padding-bottom:.55rem;font-weight:500">' + headerSummary(d) + "</p>" +
+    '<button type="button" class="btn btn-sm" style="margin-left:auto" aria-expanded="' + state.headerOpen +
+    '" data-action="toggle-header">' + (state.headerOpen ? "Ocultar" : "Editar") + "</button></div>";
+  if (state.headerOpen) {
+    html += '<div style="margin-top:.75rem;border-top:1px solid var(--border);padding-top:.75rem">' +
+      '<div class="grid3">' +
+      '<div><label class="label" for="letra">Letra do turno</label>' +
+      '<input class="input" id="letra" data-bind="shiftLetter" placeholder="Ex.: A" value="' + esc(d.shiftLetter) + '" /></div>' +
+      '<div><label class="label" for="inicio">Início</label>' +
+      '<input class="input" id="inicio" type="time" data-bind="startTime" value="' + esc(d.startTime) + '" /></div>' +
+      '<div><label class="label" for="fim">Fim</label>' +
+      '<input class="input" id="fim" type="time" data-bind="endTime" value="' + esc(d.endTime) + '" /></div></div>' +
+      '<div style="margin-top:.75rem"><span class="label">Destinatários</span>' +
+      '<p style="margin:0;font-weight:500">' + esc(DEFAULT_RECIPIENTS.replace(/; /g, " · ")) + "</p></div>" +
+      '<div class="grid2" style="margin-top:.75rem">' +
+      '<div><label class="label" for="nome">Nome do verificador</label>' +
+      '<input class="input" id="nome" data-bind="senderName" placeholder="Seu nome, como assina o report" value="' + esc(d.senderName) + '" /></div>' +
+      '<div><label class="label" for="cargo">Cargo</label>' +
+      '<input class="input" id="cargo" data-bind="senderRole" value="' + esc(d.senderRole) + '" /></div></div></div>';
+  }
+  html += "</div>";
+  /* 1 Resumo */
+  html += sectionHtml("1", "Resumo", "var(--blue-295)", "O essencial do turno em 1 a 3 linhas.", "",
+    '<label class="sr-only" for="resumo">Resumo do turno</label>' +
+    '<textarea class="input" id="resumo" data-bind="resumo" rows="3" placeholder="Ex.: Verificação concluída conforme programado, com uma ocorrência contida no turno.">' +
+    esc(d.resumo) + "</textarea>");
+  /* 2 Verificações */
+  var verificacoes = "";
+  if (state.showPostoHelp) {
+    verificacoes += '<p class="small-dim" style="margin:0 0 .75rem;border:1px solid var(--border);background:var(--surface-2);border-radius:.6rem;padding:.65rem .8rem">' +
+      "Cada tubo fica numa situação: liberado (todos os itens conformes), pendente, não conforme, corte de compressão ou não acompanhado. Marque item a item: Conforme, Não conforme ou Pendente — item não conforme pede a disposição; item pendente pede o motivo e o que falta para concluir. Tubo pendente por outra questão: selecione “Pendência geral”, descreva por que está pendente e siga para o próximo tubo, sem marcar item a item. Tubo que saiu direto p/ corte de compressão (pendência de ensaio): selecione essa opção no tubo e nenhum item precisa ser marcado. Tubo cuja liberação você não acompanhou (almoço, ausência momentânea): selecione “Não acompanhado” — fica o registro honesto, sem checklist e sem contar como liberado. No número do tubo, o prefixo já vem automático: digite só o restante. Tubo concluído recolhe para uma linha; toque nela para abrir de novo.</p>";
+  }
+  verificacoes += '<div class="row" style="gap:.4rem;margin-bottom:.75rem">' +
+    '<label class="label" style="margin:0 .25rem 0 0" for="prefixo-tubo">Prefixo</label>' +
+    PREFIX_OPTIONS.map(function (option) {
+      return '<button type="button" class="chip' + (prefix === option ? " chip-on-accent" : " chip-dim") +
+        '" aria-pressed="' + (prefix === option) + '" aria-label="Prefixo ' + esc(option) +
+        '" data-action="prefixo" data-value="' + esc(option) + '">' + esc(option) + "</button>";
+    }).join("") +
+    '<button type="button" class="chip' + (prefix === "" ? " chip-on-accent" : " chip-dim") +
+    '" aria-pressed="' + (prefix === "") + '" data-action="prefixo" data-value="">Sem prefixo</button>' +
+    '<input class="input" style="width:6rem;padding:.4rem .7rem;font-weight:600" id="prefixo-tubo" data-prefixo-manual="1" ' +
+    'aria-label="Prefixo automático do tubo (manual)" placeholder="Outro" autocomplete="off" value="' + esc(d.tubePrefix) + '" /></div>';
+  verificacoes += '<div id="tube-stats">' + tubeStatsHtml(d) + "</div>";
+  if (d.tubos.length > 1) {
+    verificacoes += '<div class="row" style="justify-content:flex-end;gap:.75rem;margin-top:.5rem">' +
+      '<button type="button" class="link-btn" data-action="recolher-todos">Recolher todos</button>' +
+      '<button type="button" class="link-btn" data-action="expandir-todos">Expandir todos</button></div>';
+  }
+  verificacoes += '<div style="margin-top:.25rem">' +
+    d.tubos.map(function (tubo, i) { return tuboHtml(d, tubo, i); }).join("") + "</div>";
+  verificacoes += '<div class="row" style="margin-top:.75rem">' +
+    '<button type="button" class="btn" data-action="adicionar-tubo">' + icon("plus", 16) + " Adicionar tubo</button></div>";
+  verificacoes += '<div class="bulk-box"><label class="label" for="tubos-varios">Vários tubos de uma vez (restantes separados por vírgula ou espaço' +
+    (prefix !== "" ? "; o prefixo " + esc(prefix) + " entra automático em cada um" : "") + ")</label>" +
+    '<input class="input" id="tubos-varios" autocomplete="off" placeholder="' +
+    (prefix !== "" ? "Ex.: 1001, 1002, 1003, 1004" : "Ex.: 26 4 1001, 26 4 1002") + '" value="' + esc(state.bulkNumeros) + '" />' +
+    '<p class="small-dim" style="margin:.35rem 0 0">Também pode colar os números completos separados por vírgula — o prefixo não duplica.</p>' +
+    '<div class="row" style="margin-top:.5rem">' +
+    '<button type="button" class="btn btn-sm" data-action="adicionar-varios">Adicionar tubos</button>' +
+    '<button type="button" class="btn btn-sm" data-action="adicionar-varios-copiando">Adicionar copiando o último tubo</button>' +
+    "</div></div>";
+  html += sectionHtml("2", "Verificações realizadas — posto", "var(--teal-315)", "",
+    '<button type="button" class="help-btn" aria-expanded="' + state.showPostoHelp +
+    '" aria-label="Ajuda: como preencher as verificações do posto" data-action="toggle-ajuda">' + icon("help", 20) + "</button>",
+    verificacoes);
+  /* 3 Descrição do Posto */
+  var descricao = '<div class="row">' +
+    '<button type="button" class="btn btn-green" data-action="gerar-descricao">' + icon("sparkles", 18) + " " +
+    (d.descricaoPosto.trim() !== "" ? "Gerar novamente" : "Gerar descrição") + "</button>" +
+    (d.descricaoPosto.trim() !== ""
+      ? '<button type="button" class="btn" aria-label="Limpar Descrição do Posto" data-action="limpar-descricao">Limpar</button>'
+      : "") + "</div>";
+  if (state.confirmRegenDescricao) {
+    descricao += '<div class="warn-box" style="color:var(--text)"><p style="margin:0;font-weight:600">Substituir a descrição atual?</p>' +
+      '<p style="margin:.3rem 0 0;font-size:.9rem">O texto que está no campo, incluindo suas edições, será trocado por uma nova descrição gerada a partir do report atual.</p>' +
+      '<div class="row" style="margin-top:.6rem">' +
+      '<button type="button" class="btn btn-sm btn-green" data-action="gerar-descricao-confirmar">' + icon("sparkles", 15) + " Substituir e gerar</button>" +
+      '<button type="button" class="btn btn-sm" data-action="gerar-descricao-cancelar">Cancelar</button></div></div>';
+  }
+  if (state.descricaoError) descricao += '<p class="error-box" role="alert">' + esc(state.descricaoError) + "</p>";
+  descricao += '<label class="sr-only" for="descricao-posto">Descrição do Posto</label>' +
+    '<textarea class="input" style="margin-top:.75rem" id="descricao-posto" data-bind="descricaoPosto" rows="5" ' +
+    'placeholder="Preencha o report e toque em “Gerar descrição” — ou escreva a descrição aqui.">' + esc(d.descricaoPosto) + "</textarea>" +
+    '<p class="small-dim" style="margin:.5rem 0 0">A descrição é montada neste aparelho, a partir do que você preencheu (sem o registro no UIM). Revise e edite o texto gerado antes de salvar. Preenchida, ela entra no e-mail e no PDF logo após as verificações realizadas; vazia, a seção não aparece.</p>';
+  html += sectionHtml("3", "Descrição do Posto", "var(--blue-247)",
+    "Descrição geral da verificação no posto, gerada a partir do resumo, das verificações, ocorrências, paradas, segurança e pendências — sem o registro no UIM.",
+    "", descricao);
+  /* 4 Ocorrências */
+  html += sectionHtml("4", "Ocorrências / não conformidades", "var(--danger)",
+    "Defeito ou desvio, quantidade afetada, disposição e nº da NC, se houver.", "",
+    '<label class="sr-only" for="ocorrencias">Ocorrências e não conformidades</label>' +
+    '<textarea class="input" id="ocorrencias" data-bind="ocorrencias" rows="3">' + esc(d.ocorrencias) + "</textarea>" +
+    '<button type="button" class="chip" style="margin-top:.5rem" data-action="atalho-texto" data-field="ocorrencias" data-value="Sem ocorrências no turno.">Sem ocorrências no turno</button>');
+  /* 5 Paradas */
+  html += sectionHtml("5", "Paradas e impactos", "var(--warn)",
+    "Horário, duração, motivo e impacto na verificação.", "",
+    '<label class="sr-only" for="paradas">Paradas e impactos</label>' +
+    '<textarea class="input" id="paradas" data-bind="paradas" rows="3">' + esc(d.paradas) + "</textarea>" +
+    '<button type="button" class="chip" style="margin-top:.5rem" data-action="atalho-texto" data-field="paradas" data-value="Sem paradas relevantes.">Sem paradas relevantes</button>');
+  /* 6 Segurança */
+  html += sectionHtml("6", "Segurança", "var(--ok)", "Incidente ou quase acidente, se houver.", "",
+    '<label class="sr-only" for="seguranca">Segurança</label>' +
+    '<textarea class="input" id="seguranca" data-bind="seguranca" rows="2">' + esc(d.seguranca) + "</textarea>" +
+    '<button type="button" class="chip" style="margin-top:.5rem" data-action="atalho-texto" data-field="seguranca" data-value="Sem incidentes.">Sem incidentes</button>');
+  /* 7 Pendências */
+  var pendenciasHtml = "<div>" + d.pendencias.map(function (p, index) {
+    return '<div class="pendencia"><div class="row" style="justify-content:space-between">' +
+      '<p class="cond" style="margin:0;font-size:1.15rem;font-weight:600;text-transform:uppercase;line-height:1">Pendência ' + (index + 1) + "</p>" +
+      (d.pendencias.length > 1
+        ? '<button type="button" class="btn btn-sm btn-danger" aria-label="Remover pendência ' + (index + 1) +
+          '" data-action="remover-pendencia" data-index="' + index + '">' + icon("trash", 15) + " Remover</button>"
+        : "") + "</div>" +
+      '<div style="margin-top:.5rem"><label class="label" for="pen-texto-' + index + '">Pendência</label>' +
+      '<input class="input" id="pen-texto-' + index + '" data-pendencia-field="texto" data-index="' + index +
+      '" placeholder="Ex.: Retrabalho das peças segregadas" value="' + esc(p.texto) + '" /></div>' +
+      '<div class="grid2" style="margin-top:.5rem">' +
+      '<div><label class="label" for="pen-resp-' + index + '">Responsável</label>' +
+      '<input class="input" id="pen-resp-' + index + '" data-pendencia-field="responsavel" data-index="' + index +
+      '" placeholder="Ex.: próximo turno" value="' + esc(p.responsavel) + '" /></div>' +
+      '<div><label class="label" for="pen-prazo-' + index + '">Prazo</label>' +
+      '<input class="input" id="pen-prazo-' + index + '" data-pendencia-field="prazo" data-index="' + index +
+      '" placeholder="Ex.: início do turno seguinte" value="' + esc(p.prazo) + '" /></div></div></div>';
+  }).join("") + "</div>" +
+    '<div class="row" style="margin-top:.75rem">' +
+    '<button type="button" class="btn" data-action="adicionar-pendencia">' + icon("plus", 16) + " Adicionar pendência</button>" +
+    '<button type="button" class="chip" data-action="sem-pendencias">Sem pendências</button></div>';
+  html += sectionHtml("7", "Pendências / passagem de turno", "var(--purple-249)",
+    "O que fica para o próximo turno, com responsável e prazo.", "", pendenciasHtml);
+  /* 8 UIM */
+  html += sectionHtml("8", "Registro no UIM", "var(--blue-247)",
+    "Só a confirmação no e-mail; o registro em si é feito à parte, no sistema da fábrica.", "",
+    '<div class="uim-grid" role="group" aria-label="Registro no UIM">' +
+    '<button type="button" class="uim-btn' + (d.uim ? " uim-on-ok" : "") + '" aria-pressed="' + d.uim +
+    '" data-action="uim" data-value="1">' + icon("check", 17) + " Realizado</button>" +
+    '<button type="button" class="uim-btn' + (!d.uim ? " uim-on-warn" : "") + '" aria-pressed="' + (!d.uim) +
+    '" data-action="uim" data-value="0">' + icon("x", 17) + " Não realizado</button></div>");
+  /* 9 Fotos */
+  var ncOptions = fotoAssociacaoOptions(d);
+  var fotosHtml = '<div class="grid2">' +
+    '<label class="btn btn-primary" for="foto-camera" style="padding:.8rem .75rem;cursor:pointer' +
+    (state.photoBusy ? ";pointer-events:none;opacity:.6" : "") + '">' + icon("camera", 19) + " Tirar foto</label>" +
+    '<input class="sr-only" id="foto-camera" type="file" accept="image/*" capture="environment" aria-label="Tirar foto com a câmera" />' +
+    '<label class="btn btn-outline-accent" for="foto-galeria" style="padding:.8rem .75rem;cursor:pointer' +
+    (state.photoBusy ? ";pointer-events:none;opacity:.6" : "") + '">' + icon("image", 19) + " Da galeria</label>" +
+    '<input class="sr-only" id="foto-galeria" type="file" accept="image/*" multiple aria-label="Escolher fotos da galeria" /></div>' +
+    '<p class="small-dim" style="margin:.5rem 0 0">Até ' + MAX_FOTOS + " fotos por report. Cada foto é comprimida automaticamente no aparelho para o PDF e o histórico deste aparelho não ficarem pesados." +
+    (d.fotos.length > 0
+      ? " Agora: " + d.fotos.length + " foto(s), " +
+        formatBytes(d.fotos.reduce(function (sum, f) { return sum + (f.sizeBytes || 0); }, 0)) + " no total."
+      : "") + "</p>" +
+    (state.photoBusy ? '<p role="status" style="margin:.5rem 0 0;font-weight:500;color:var(--accent)">' + esc(state.photoBusy) + "</p>" : "") +
+    (state.photoError ? '<p class="error-box" role="alert">' + esc(state.photoError) + "</p>" : "");
+  if (d.fotos.length === 0) {
+    fotosHtml += '<div class="empty-box"><span style="color:var(--dim)">' + icon("camera", 28) + "</span>" +
+      '<p style="margin:.5rem 0 0;font-weight:500;color:var(--text)">Nenhuma foto anexada</p>' +
+      '<p style="margin:.25rem 0 0;font-size:.9rem">' +
+      (state.isExample
+        ? "No exemplo fictício não vai foto real: é aqui que você anexa as fotos do turno, pela câmera ou pela galeria, várias de uma vez."
+        : "Toque em “Tirar foto” ou “Da galeria” para anexar. Depois é só escrever a legenda de cada uma.") +
+      "</p></div>";
+  } else {
+    fotosHtml += '<ul class="foto-grid">' + d.fotos.map(function (foto, fotoIndex) {
+      var options = foto.associacao && ncOptions.indexOf(foto.associacao) === -1
+        ? [foto.associacao].concat(ncOptions) : ncOptions;
+      return '<li class="foto-card"><div class="foto-media">' +
+        '<img src="' + foto.dataUrl + '" alt="' + esc(fotoCaption(foto) || "Foto " + (fotoIndex + 1) + " do turno") + '" loading="lazy" />' +
+        '<span class="foto-num">Foto ' + (fotoIndex + 1) + "</span>" +
+        '<button type="button" class="foto-remove" aria-label="Remover foto ' + (fotoIndex + 1) +
+        '" data-action="remover-foto" data-index="' + fotoIndex + '">' + icon("trash", 14) + " Remover</button></div>" +
+        '<div class="foto-body"><label class="label" for="foto-legenda-' + fotoIndex + '">Legenda (opcional)</label>' +
+        '<input class="input" id="foto-legenda-' + fotoIndex + '" data-foto-field="legenda" data-index="' + fotoIndex +
+        '" placeholder="Ex.: Tubo 26 4 1004 — etiqueta fora do padrão" value="' + esc(foto.legenda) + '" />' +
+        (options.length > 0
+          ? '<label class="label" style="margin-top:.5rem" for="foto-associacao-' + fotoIndex + '">' +
+            "Associar a um item não conforme, pendente, tubo com pendência geral ou p/ corte de compressão (opcional)</label>" +
+            '<select class="input" id="foto-associacao-' + fotoIndex + '" data-foto-field="associacao" data-index="' + fotoIndex + '">' +
+            '<option value=""' + (foto.associacao === "" ? " selected" : "") + ">Sem associação específica</option>" +
+            options.map(function (option) {
+              return '<option value="' + esc(option) + '"' + (foto.associacao === option ? " selected" : "") + ">" + esc(option) + "</option>";
+            }).join("") + "</select>"
+          : "") +
+        '<p class="small-dim" style="margin:.5rem 0 0;font-size:.8rem">' + foto.width + "×" + foto.height + " · " +
+        formatBytes(foto.sizeBytes || 0) + " · salve o report para guardar neste aparelho</p></div></li>";
+    }).join("") + "</ul>";
+  }
+  html += sectionHtml("9", "Fotos", "var(--magenta-293)",
+    "Anexe fotos do turno — por exemplo, da não conformidade. Elas entram na seção Fotos do PDF, com legenda, e ficam salvas junto do report no histórico deste aparelho.",
+    "", fotosHtml);
+  html += "</div>";
+  /* Prévia do e-mail */
+  html += '<div class="preview-col"><div class="preview-card"><div class="palette-line" aria-hidden="true"></div>' +
+    '<div class="preview-inner"><p class="preview-eyebrow">Prévia do e-mail</p>' +
+    '<p class="preview-meta"><span class="k">Para:</span> ' + esc(DEFAULT_RECIPIENTS) + "</p>" +
+    '<p class="preview-meta"><span class="k">Assunto:</span> <strong id="email-subject">' + esc(buildSubject(d)) + "</strong> " +
+    '<button type="button" class="link-btn" data-action="copiar-assunto">' +
+    (state.subjectCopied ? "Assunto copiado!" : "Copiar assunto") + "</button></p>" +
+    '<pre class="email-body" id="email-body">' + esc(buildEmailBody(d)) + "</pre>" +
+    '<p class="small-dim" style="margin:.8rem 0 0">Trechos entre [colchetes] ainda estão sem preencher.' +
+    (state.isExample ? " Este é o exemplo fictício; o PDF sai rotulado como exemplo." : "") +
+    " O envio é manual, pelo seu e-mail corporativo: copie o texto, cole na mensagem para os destinatários e anexe o PDF com as fotos. Nada é enviado automaticamente, e o registro no UIM é feito à parte.</p>" +
+    "</div></div>" +
+    '<button type="button" class="btn btn-outline-accent" style="width:100%;margin-top:.75rem;padding:.8rem 1rem" ' +
+    (state.pdfBusy ? "disabled " : "") + 'data-action="gerar-pdf">' +
+    icon(TOUCH ? "share" : "download", 19) + " " +
+    (state.pdfBusy ? "Gerando PDF…" : TOUCH ? "Baixar / compartilhar PDF do relatório" : "Baixar PDF do relatório") + "</button>" +
+    (TOUCH
+      ? '<p class="small-dim" style="margin:.5rem 0 0">No iPhone, ao gerar abre a folha de compartilhamento: escolha “Salvar em Arquivos” (pasta Downloads) ou anexe direto no e-mail corporativo.</p>'
+      : "") +
+    "</div></div>";
+  return html;
+}
+function headerSummary(d) {
+  var base = d.shiftLetter
+    ? "Turno " + esc(d.shiftLetter) + " · " + esc(d.startTime) + "–" + esc(d.endTime)
+    : "Informe nome, turno e horário em Editar";
+  return base + (d.senderName.trim() ? " · " + esc(d.senderName.trim()) : "");
+}
+function historicoHtml() {
+  var reports = historyReports;
+  var shifts = [];
+  reports.forEach(function (r) {
+    var s = r.shiftLetter.trim();
+    if (s && shifts.indexOf(s) === -1) shifts.push(s);
+  });
+  shifts.sort();
+  var query = state.historyQuery.trim().toLowerCase();
+  var filtered = reports.filter(function (report) {
+    var matchesQuery = query === "" ||
+      report.senderName.toLowerCase().indexOf(query) !== -1 ||
+      report.shiftLetter.toLowerCase().indexOf(query) !== -1 ||
+      formatDate(report.reportDate).indexOf(query) !== -1;
+    var matchesShift = state.historyShift === "" || report.shiftLetter.trim() === state.historyShift;
+    return matchesQuery && matchesShift;
+  });
+  var comOcorrencias = reports.filter(function (r) {
+    return r.ocorrencias.trim() !== "" && !/^\s*sem ocorr[êe]ncias?\b/i.test(r.ocorrencias);
+  }).length;
+  var pendenciasUltimo = reports.length
+    ? reports[0].pendencias.filter(function (p) { return p.texto.trim() !== ""; }).length : 0;
+  var html = '<div style="margin-top:1rem"><p class="info-strip" style="margin-top:0">' +
+    "<strong>Histórico deste aparelho:</strong> os reports salvos ficam só neste celular/computador, " +
+    "neste navegador. Eles não são compartilhados com a equipe nem com os gestores — para enviar, " +
+    "copie o e-mail e anexe o PDF pelo seu e-mail corporativo.</p>";
+  html += '<div class="hist-stats" style="margin-top:.75rem">' +
+    [{ label: "Turnos registrados", value: reports.length },
+     { label: "Com ocorrências", value: comOcorrencias },
+     { label: "Pendências no último turno", value: pendenciasUltimo }].map(function (stat) {
+      return '<div class="hist-stat"><div class="value">' + stat.value + '</div><div class="name">' + esc(stat.label) + "</div></div>";
+    }).join("") + "</div>";
+  html += '<div style="display:grid;gap:.5rem;margin-top:.75rem" class="hist-search">' +
+    '<div><label class="label" for="busca-historico">Buscar no histórico deste aparelho</label>' +
+    '<div style="position:relative"><span style="position:absolute;left:.7rem;top:50%;transform:translateY(-50%);color:var(--dim)">' +
+    icon("search", 17) + "</span>" +
+    '<input class="input" style="padding-left:2.3rem" id="busca-historico" type="search" ' +
+    'placeholder="Nome do verificador, turno ou data" value="' + esc(state.historyQuery) + '" /></div></div>' +
+    '<div><label class="label" for="filtro-turno">Filtrar por turno</label>' +
+    '<select class="input" id="filtro-turno"><option value="">Todos os turnos</option>' +
+    shifts.map(function (shift) {
+      return '<option value="' + esc(shift) + '"' + (state.historyShift === shift ? " selected" : "") +
+        ">Turno " + esc(shift) + "</option>";
+    }).join("") + "</select></div></div>";
+  if (filtered.length === 0) {
+    html += '<div class="empty-box" style="margin-top:1.5rem;padding:1.5rem">' +
+      '<p class="cond" style="margin:0;font-size:1.5rem;font-weight:600;text-transform:uppercase;color:var(--text)">' +
+      (reports.length === 0 ? "Nenhum turno salvo ainda" : "Nenhum report encontrado") + "</p>" +
+      '<p style="margin:.35rem 0 0;font-size:.9rem">' +
+      (reports.length === 0
+        ? "Monte o flash report do seu turno e toque em “Salvar”. Ele fica aqui, no histórico deste aparelho, para você consultar ou usar como base do próximo."
+        : "Nenhum report do histórico bate com essa busca/filtro. Limpe a busca ou escolha outro turno.") + "</p>" +
+      '<button type="button" class="btn btn-primary" style="margin-top:1rem" data-action="aba" data-tab="novo">Montar o primeiro</button></div>';
+  } else {
+    html += filtered.map(function (report) {
+      var pendenciasCount = report.pendencias.filter(function (p) { return p.texto.trim() !== ""; }).length;
+      var hasOcorrencia = report.ocorrencias.trim() !== "" && !/^\s*sem ocorr[êe]ncias?\b/i.test(report.ocorrencias);
+      var resumoTubos = resumirTubos(report.tubos);
+      var tags = (hasOcorrencia
+        ? '<span class="tag tag-warn">' + icon("alert", 13) + " Com ocorrência</span>"
+        : '<span class="tag">Sem ocorrências</span>');
+      if (report.tubos.length > 0 && resumoTubos.total > 0) {
+        tags += '<span class="tag">' + resumoTubos.total + " tubo(s): " + resumoTubos.liberados +
+          " liberado(s) · " + resumoTubos.categoriaPendentes + " pendente(s) · " + resumoTubos.categoriaNc +
+          " não conforme(s) · " + resumoTubos.corteCompressao + " p/ corte de compressão" +
+          (resumoTubos.naoAcompanhados > 0 ? " · " + resumoTubos.naoAcompanhados + " não acompanhado(s)" : "") + "</span>";
+      }
+      tags += '<span class="tag">' + pendenciasCount + " pendência(s)</span>";
+      if (report.fotos.length > 0) {
+        tags += '<span class="tag">' + icon("camera", 13) + " " + report.fotos.length + " foto(s)</span>";
+      }
+      tags += '<span class="tag" style="' + (report.uim ? "color:var(--ok)" : "") + '">' + icon("shield", 13) +
+        " UIM " + (report.uim ? "realizado" : "não realizado") + "</span>";
+      var thumbs = "";
+      if (report.fotos.length > 0) {
+        thumbs = '<div class="hist-thumbs">' + report.fotos.slice(0, 4).map(function (foto, fotoIndex) {
+          return '<img src="' + foto.dataUrl + '" alt="' +
+            esc(fotoCaption(foto) || "Foto " + (fotoIndex + 1) + " do turno de " + formatDate(report.reportDate)) +
+            '" loading="lazy" />';
+        }).join("") +
+        (report.fotos.length > 4 ? '<span class="hist-more">+' + (report.fotos.length - 4) + "</span>" : "") + "</div>";
+      }
+      var deleteButtons = state.confirmDeleteId === report.id
+        ? '<button type="button" class="btn btn-sm btn-danger-solid" data-action="excluir-confirmar" data-id="' + report.id + '">Confirmar exclusão</button>' +
+          '<button type="button" class="btn btn-sm" data-action="excluir-cancelar">Cancelar</button>'
+        : '<button type="button" class="btn btn-sm btn-danger" aria-label="Excluir report de ' + esc(formatDate(report.reportDate)) +
+          '" data-action="excluir" data-id="' + report.id + '">' + icon("trash", 15) + " Excluir</button>";
+      return '<article class="hist-item"><div class="row" style="justify-content:space-between;align-items:baseline">' +
+        '<p class="hist-title">' + esc(formatDate(report.reportDate)) + " · Turno " + esc(report.shiftLetter) +
+        (report.senderName.trim() ? " · " + esc(report.senderName.trim()) : "") + "</p>" +
+        '<p class="small-dim" style="margin:0">' + esc(report.startTime) + "–" + esc(report.endTime) + "</p></div>" +
+        '<p class="hist-resumo">' + esc(report.resumo.trim() || "Sem resumo registrado.") + "</p>" +
+        '<div class="row" style="margin-top:.75rem;gap:.4rem">' + tags + "</div>" + thumbs +
+        '<div class="row" style="margin-top:.75rem">' +
+        '<button type="button" class="btn btn-sm btn-primary" data-action="abrir-report" data-id="' + report.id + '">Abrir</button>' +
+        '<button type="button" class="btn btn-sm" data-action="duplicar-report" data-id="' + report.id + '">Duplicar como base</button>' +
+        '<button type="button" class="btn btn-sm" ' + (state.pdfBusy ? "disabled " : "") +
+        'data-action="pdf-report" data-id="' + report.id + '">' + icon(TOUCH ? "share" : "download", 15) + " " +
+        (state.pdfBusy ? "Gerando PDF…" : TOUCH ? "Baixar / compartilhar PDF" : "Baixar PDF") + "</button>" +
+        deleteButtons + "</div></article>";
+    }).join("");
+  }
+  return html + "</div>";
+}
+function render() {
+  var d = state.draft;
+  var scrollY = window.scrollY;
+  var title = d.shiftLetter
+    ? "Turno " + d.shiftLetter + " · " + d.startTime + "–" + d.endTime
+    : "Flash report da equipe";
+  var html = '<main class="wrap"><div class="head-row"><div>' +
+    '<p class="eyebrow">Verificação e Controle</p>' +
+    '<h1 class="title" id="page-title">' + esc(title) + "</h1>" +
+    '<p class="subline" id="page-subline">' + esc(formatDate(d.reportDate)) +
+    (d.senderName.trim() ? " · " + esc(d.senderName.trim()) : "") +
+    " — monte, revise, copie o texto do e-mail e " + (TOUCH ? "compartilhe" : "baixe") +
+    " o PDF para enviar pelo seu e-mail corporativo.</p></div>" +
+    '<button type="button" class="btn" data-action="novo-report">' + icon("filePlus", 18) + " " +
+    (state.confirmNew ? "Confirmar novo report?" : "Novo report") + "</button></div>";
+  html += '<div class="tabs" role="tablist" aria-label="Flash report">' +
+    '<button type="button" class="tab" role="tab" aria-selected="' + (state.tab === "novo") +
+    '" data-action="aba" data-tab="novo">' + icon("clipboard", 18) + " Montar report</button>" +
+    '<button type="button" class="tab" role="tab" aria-selected="' + (state.tab === "historico") +
+    '" data-action="aba" data-tab="historico">' + icon("history", 18) +
+    ' Histórico deste aparelho <span style="font-variant-numeric:tabular-nums">(' + historyReports.length + ")</span></button></div>";
+  html += '<p class="info-strip"><strong>Versão sem conta:</strong> abre no navegador, sem login e sem instalar nada. ' +
+    "Nada é enviado automaticamente — você copia o e-mail, anexa o PDF e envia pelo seu e-mail corporativo. " +
+    "O histórico fica salvo <strong>só neste aparelho</strong>. O registro no UIM continua à parte.</p>";
+  if (state.notice) html += '<p class="notice" role="status">' + esc(state.notice) + "</p>";
+  html += state.tab === "historico" ? historicoHtml() : montarHtml(d);
+  html += '<footer class="credit"><div class="credit-row">' +
+    '<p class="credit-text">Assistente de Flash Report — criado e desenvolvido por <strong>Gustavo Thomazzo</strong>, Verificação e Controle</p>' +
+    '<details class="sobre"><summary>' + icon("help", 16) + " Sobre " + icon("chevDown", 15) + "</summary>" +
+    '<div class="sobre-box"><p class="eyebrow" style="font-size:1.05rem">Sobre o assistente</p>' +
+    '<p style="margin:.4rem 0 0">Ferramenta criada e desenvolvida por Gustavo Thomazzo no posto de Verificação e Controle para padronizar o flash report de fim de turno da equipe. Foi testada em uso real nos turnos dele.</p>' +
+    '<p style="margin:.6rem 0 0">Esta é a versão sem conta: funciona direto no navegador do celular ou do computador, sem login. Cada verificador monta o report, copia o texto do e-mail, gera o PDF e envia pelo próprio e-mail corporativo para Felipe Cunha, Raul Wolf Rego e Carlos Henrique Monteiro. O histórico fica salvo só no aparelho de quem usa, e o registro no UIM continua sendo feito à parte, no sistema da fábrica.</p>' +
+    "</div></details></div></footer></main>";
+  document.getElementById("app").innerHTML = html;
+  renderActionBar();
+  renderPdfPanel();
+  window.scrollTo(0, scrollY);
+}
+function renderActionBar() {
+  var root = document.getElementById("action-bar-root");
+  if (state.tab !== "novo") { root.innerHTML = ""; return; }
+  root.innerHTML = '<div class="action-bar"><div class="palette-line" aria-hidden="true"></div>' +
+    '<div class="action-grid">' +
+    '<button type="button" class="action-btn action-copy" aria-label="Copiar e-mail" data-action="copiar-email">' +
+    icon(state.emailCopied ? "check" : "copy", 19) + "<span>" + (state.emailCopied ? "Copiado!" : "Copiar e-mail") + "</span></button>" +
+    '<button type="button" class="action-btn action-pdf" aria-label="' +
+    (TOUCH ? "Baixar / compartilhar PDF do relatório" : "Baixar PDF do relatório") + '" ' +
+    (state.pdfBusy ? "disabled " : "") + 'data-action="gerar-pdf">' +
+    icon(TOUCH ? "share" : "download", 19) + "<span>" +
+    (state.pdfBusy ? "Gerando…" : TOUCH ? "Compartilhar PDF" : "Baixar PDF") + "</span></button>" +
+    '<button type="button" class="action-btn" aria-label="' +
+    (state.draft.id !== null ? "Salvar alterações" : "Salvar no histórico deste aparelho") +
+    '" data-action="salvar">' + icon("save", 18) + "<span>Salvar</span></button>" +
+    "</div></div>";
+}
+function renderPdfPanel() {
+  var root = document.getElementById("pdf-panel-root");
+  var ready = state.pdfReady;
+  if (!ready) { root.innerHTML = ""; return; }
+  root.innerHTML = '<div class="pdf-panel' + (state.tab === "novo" ? "" : " no-bar") +
+    '" role="status" aria-label="PDF pronto"><div class="pdf-panel-inner">' +
+    '<div class="palette-line" aria-hidden="true"></div><div class="pdf-panel-body">' +
+    '<div class="row" style="justify-content:space-between;align-items:flex-start">' +
+    '<div style="min-width:0"><p class="cond" style="margin:0;font-size:1.3rem;font-weight:600;text-transform:uppercase;line-height:1">PDF pronto</p>' +
+    '<p style="margin:.35rem 0 0;font-weight:500;overflow-wrap:anywhere">' + esc(ready.filename) +
+    (ready.fotos > 0 ? " · " + ready.fotos + " fotos" : "") + "</p>" +
+    '<p class="small-dim" style="margin:.3rem 0 0">' +
+    (TOUCH
+      ? "No iPhone, toque em Compartilhar e escolha “Salvar em Arquivos” (pasta Downloads) ou anexe direto no e-mail corporativo."
+      : "Se o download não começou, toque em Baixar PDF. Abrir PDF mostra o relatório em nova aba.") +
+    "</p></div>" +
+    '<button type="button" class="btn btn-sm" aria-label="Fechar painel do PDF pronto" data-action="fechar-pdf">' +
+    icon("x", 16) + "</button></div>" +
+    '<div class="row" style="margin-top:.75rem">' +
+    (ready.shareable
+      ? '<button type="button" class="btn btn-sm btn-green" data-action="compartilhar-pdf">' +
+        icon("share", 15) + " Compartilhar / Salvar em Arquivos</button>"
+      : "") +
+    '<a class="btn btn-sm" href="' + ready.url + '" target="_blank" rel="noopener noreferrer">Abrir PDF</a>' +
+    '<a class="btn btn-sm" href="' + ready.url + '" download="' + esc(ready.filename) + '">' +
+    icon("download", 15) + " Baixar PDF</a></div></div></div></div>";
+}
+function setNotice(text) {
+  state.notice = text;
+  render();
+}
+/* Atualiza só as partes derivadas, sem perder o foco de quem digita. */
+function updateDerived() {
+  var d = state.draft;
+  var subject = document.getElementById("email-subject");
+  if (subject) subject.textContent = buildSubject(d);
+  var body = document.getElementById("email-body");
+  if (body) body.textContent = buildEmailBody(d);
+  var stats = document.getElementById("tube-stats");
+  if (stats) stats.innerHTML = tubeStatsHtml(d);
+  var title = document.getElementById("page-title");
+  if (title) {
+    title.textContent = d.shiftLetter
+      ? "Turno " + d.shiftLetter + " · " + d.startTime + "–" + d.endTime
+      : "Flash report da equipe";
+  }
+  var subline = document.getElementById("page-subline");
+  if (subline) {
+    subline.textContent = formatDate(d.reportDate) +
+      (d.senderName.trim() ? " · " + d.senderName.trim() : "") +
+      " — monte, revise, copie o texto do e-mail e " + (TOUCH ? "compartilhe" : "baixe") +
+      " o PDF para enviar pelo seu e-mail corporativo.";
+  }
+  var summary = document.getElementById("header-summary");
+  if (summary) summary.innerHTML = headerSummary(d);
+  autosaveDraft();
+}
+
+/* ================= Ações ================= */
+function draftHasContent(d) {
+  return d.resumo.trim() !== "" || d.ocorrencias.trim() !== "" || d.paradas.trim() !== "" ||
+    d.seguranca.trim() !== "" || d.descricaoPosto.trim() !== "" || d.fotos.length > 0 ||
+    d.tubos.some(tuboRelevante) ||
+    d.pendencias.some(function (p) { return p.texto.trim() !== ""; });
+}
+function startBlank() {
+  state.draft = blankDraft(prefs);
+  state.isExample = false;
+  state.descricaoError = "";
+  state.confirmRegenDescricao = false;
+  state.suggestion = null;
+  state.applied = {};
+  state.notes = "";
+  state.notesError = "";
+  state.bulkNumeros = "";
+  state.headerOpen = true;
+  state.expanded = new Set([0]);
+  state.confirmNew = false;
+  prefs.seenExample = true;
+  lsSet(LS_PREFS, prefs);
+  state.tab = "novo";
+  state.notice = "Formulário limpo. Informe seu nome, a letra e o horário do turno em Editar, no cabeçalho.";
+  autosaveDraft();
+  render();
+  window.scrollTo(0, 0);
+}
+function finishTubo(index, updated) {
+  var d = state.draft;
+  if (updated.numero.trim() === "") {
+    d.tubos[index] = updated;
+    render();
+    return;
+  }
+  var isLast = index === d.tubos.length - 1;
+  d.tubos[index] = updated;
+  if (isLast) d.tubos.push(blankTubo());
+  state.expanded.delete(index);
+  if (isLast) state.expanded.add(d.tubos.length - 1);
+  render();
+  autosaveDraft();
+}
+function addTubos(novos) {
+  if (novos.length === 0) return;
+  var d = state.draft;
+  var atuais = d.tubos.length === 1 && !tuboRelevante(d.tubos[0]) ? [] : d.tubos;
+  d.tubos = atuais.concat(novos);
+  if (atuais.length === 0) {
+    state.expanded = novos.length === 1 ? new Set([0]) : new Set();
+  } else if (novos.length === 1) {
+    state.expanded.add(atuais.length);
+  }
+  state.bulkNumeros = "";
+  render();
+  autosaveDraft();
+}
+function parseBulkNumeros() {
+  var parts = /[,;\n]/.test(state.bulkNumeros)
+    ? state.bulkNumeros.split(/[,;\n]+/)
+    : state.bulkNumeros.split(/\s+/);
+  return parts.map(function (part) {
+    return completeTubeNumber(part, state.draft.tubePrefix);
+  }).filter(Boolean);
+}
+function changeTubePrefix(value) {
+  var d = state.draft;
+  var oldPrefix = normalizeTubePrefix(d.tubePrefix);
+  var newPrefix = normalizeTubePrefix(value);
+  d.tubePrefix = value;
+  if (oldPrefix !== newPrefix) {
+    d.tubos = d.tubos.map(function (tubo) {
+      if (tubo.numero.trim() === "") return tubo;
+      var rest = tubeRest(tubo.numero, oldPrefix);
+      var numero = rest !== null
+        ? (rest.trim() === "" ? "" : newPrefix === "" ? rest.trim() : newPrefix + " " + rest.trim())
+        : completeTubeNumber(tubo.numero, newPrefix);
+      var copy = clone(tubo);
+      copy.numero = numero;
+      return copy;
+    });
+  }
+  render();
+  autosaveDraft();
+}
+function warningsText(d) {
+  var r = resumirTubos(d.tubos);
+  var parts = [];
+  if (r.ncSemDisposicao > 0) parts.push(r.ncSemDisposicao + " item(ns) não conforme(s) sem disposição");
+  if (r.pendenteSemMotivo > 0) parts.push(r.pendenteSemMotivo + " item(ns) pendente(s) sem motivo");
+  if (r.pendenciaGeralSemDescricao > 0) parts.push(r.pendenciaGeralSemDescricao + " tubo(s) pendente(s) sem descrição");
+  if (r.semMarcacao > 0) parts.push(r.semMarcacao + " item(ns) sem marcação");
+  return parts.length ? " Atenção: " + parts.join(", ") + " — confira os trechos entre [colchetes]." : "";
+}
+function copyText(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    return navigator.clipboard.writeText(text).then(function () { return true; }).catch(function () {
+      return legacyCopy(text);
+    });
+  }
+  return Promise.resolve(legacyCopy(text));
+}
+function legacyCopy(text) {
+  var textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.select();
+  var copied = false;
+  try { copied = document.execCommand("copy"); } catch (e) { copied = false; }
+  textarea.remove();
+  return copied;
+}
+function handleSave() {
+  var d = state.draft;
+  if (state.isExample) {
+    setNotice("Este é o exemplo fictício e ele não entra no histórico. Toque em “Limpar exemplo e começar” e monte o report do seu turno.");
+    return;
+  }
+  var missing = [];
+  if (d.senderName.trim() === "") missing.push("nome do verificador");
+  if (d.shiftLetter.trim() === "") missing.push("letra do turno");
+  if (d.startTime === "" || d.endTime === "") missing.push("horário do turno");
+  if (missing.length > 0) {
+    state.headerOpen = true;
+    setNotice("Antes de salvar, informe no cabeçalho: " + missing.join(", ") + ". Assim o histórico deste aparelho mostra de quem é cada report.");
+    return;
+  }
+  var toSave = normalizeDraft(clone(d));
+  toSave.tubos = completedTubos(d).filter(tuboRelevante);
+  if (toSave.tubos.length === 0) toSave.tubos = [blankTubo()];
+  toSave.savedAt = new Date().toISOString();
+  if (toSave.id === null) toSave.id = Date.now();
+  var nextHistory = historyReports.filter(function (r) { return r.id !== toSave.id; });
+  nextHistory.unshift(toSave);
+  nextHistory.sort(function (a, b) {
+    return (b.reportDate + (b.savedAt || "")).localeCompare(a.reportDate + (a.savedAt || ""));
+  });
+  if (!lsSet(LS_HISTORY, nextHistory)) {
+    setNotice("Não foi possível salvar neste aparelho: o armazenamento do navegador está cheio (geralmente por causa das fotos). Exclua reports antigos do histórico ou remova algumas fotos e tente de novo. O report continua aberto aqui, sem perder o que você preencheu.");
+    return;
+  }
+  historyReports = nextHistory;
+  state.draft.id = toSave.id;
+  savePrefs();
+  autosaveDraft();
+  setNotice("Flash report de " + formatDate(toSave.reportDate) + " salvo no histórico deste aparelho.");
+}
+function closePdfReady() {
+  if (state.pdfReady && state.pdfReady.url) URL.revokeObjectURL(state.pdfReady.url);
+  state.pdfReady = null;
+  renderPdfPanel();
+}
+function handlePdf(report, isExample) {
+  if (state.pdfBusy) return;
+  state.pdfBusy = true;
+  render();
+  /* Deixa a tela mostrar "Gerando…" antes do trabalho pesado. */
+  setTimeout(function () {
+    try {
+      var generated = generatePdfFile(report, isExample);
+      if (state.pdfReady && state.pdfReady.url) URL.revokeObjectURL(state.pdfReady.url);
+      var url = URL.createObjectURL(generated.blob);
+      var shareable = canSharePdf(generated.file);
+      state.pdfReady = {
+        filename: generated.filename, url: url, file: generated.file,
+        shareable: shareable, fotos: generated.fotos
+      };
+      state.pdfBusy = false;
+      var fotosNote = generated.fotos > 0 ? ", com " + generated.fotos + " foto(s) na seção Fotos" : "";
+      if (TOUCH && shareable) {
+        render();
+        navigator.share({ files: [generated.file], title: generated.filename }).then(function () {
+          setNotice("PDF compartilhado: " + generated.filename + fotosNote +
+            ". Se você escolheu “Salvar em Arquivos”, ele está no app Arquivos, na pasta Downloads. Precisando de novo, ele continua pronto no painel aqui embaixo.");
+        }).catch(function (error) {
+          if (error && error.name === "AbortError") {
+            setNotice("Você fechou a folha de compartilhamento sem salvar. O PDF " + generated.filename +
+              " continua pronto no painel aqui embaixo: toque em Compartilhar e, no iPhone, escolha “Salvar em Arquivos”.");
+          } else {
+            setNotice("PDF pronto: " + generated.filename + fotosNote +
+              ". Toque em Compartilhar no painel aqui embaixo e, no iPhone, escolha “Salvar em Arquivos”.");
+          }
+        });
+      } else if (TOUCH) {
+        var opened = window.open(url, "_blank");
+        if (opened) { try { opened.opener = null; } catch (e) { /* segue */ } }
+        setNotice(opened
+          ? "PDF aberto em nova aba: " + generated.filename + fotosNote +
+            ". No iPhone, toque no botão compartilhar do visualizador e escolha “Salvar em Arquivos”."
+          : "PDF pronto: " + generated.filename + fotosNote +
+            ". Toque em Abrir PDF no painel aqui embaixo e, no iPhone, use Compartilhar > “Salvar em Arquivos”.");
+      } else {
+        var link = document.createElement("a");
+        link.href = url;
+        link.download = generated.filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setNotice("PDF gerado: " + generated.filename + fotosNote +
+          ". Anexe no e-mail corporativo para enviar. Se o download não começou, use o painel aqui embaixo.");
+      }
+    } catch (error) {
+      state.pdfBusy = false;
+      setNotice("Não foi possível gerar o PDF agora (talvez uma foto não tenha carregado). Tente de novo.");
+    }
+  }, 30);
+}
+/* Fotos: compressão no próprio aparelho, mirando caber no histórico local. */
+function loadBitmap(file) {
+  if (window.createImageBitmap) {
+    return createImageBitmap(file, { imageOrientation: "from-image" })
+      .catch(function () { return createImageBitmap(file); })
+      .catch(function () { return loadBitmapViaImg(file); });
+  }
+  return loadBitmapViaImg(file);
+}
+function loadBitmapViaImg(file) {
+  return new Promise(function (resolve, reject) {
+    var url = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function () { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("imagem ilegível")); };
+    img.src = url;
+  });
+}
+function compressPhoto(file) {
+  return loadBitmap(file).then(function (bitmap) {
+    var srcW = bitmap.width || bitmap.naturalWidth;
+    var srcH = bitmap.height || bitmap.naturalHeight;
+    var attempts = [
+      { maxDim: 1280, quality: 0.78 },
+      { maxDim: 1280, quality: 0.62 },
+      { maxDim: 1024, quality: 0.58 },
+      { maxDim: 900, quality: 0.5 }
+    ];
+    var last = null;
+    for (var i = 0; i < attempts.length; i++) {
+      var scale = Math.min(1, attempts[i].maxDim / Math.max(srcW, srcH));
+      var width = Math.max(1, Math.round(srcW * scale));
+      var height = Math.max(1, Math.round(srcH * scale));
+      var canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      var context = canvas.getContext("2d");
+      if (!context) throw new Error("canvas indisponível");
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, width, height);
+      context.drawImage(bitmap, 0, 0, width, height);
+      var dataUrl = canvas.toDataURL("image/jpeg", attempts[i].quality);
+      var sizeBytes = Math.round((dataUrl.length - dataUrl.indexOf(",") - 1) * 3 / 4);
+      last = { dataUrl: dataUrl, width: width, height: height, sizeBytes: sizeBytes };
+      if (sizeBytes <= 320000) break;
+    }
+    if (bitmap.close) bitmap.close();
+    if (!last) throw new Error("não foi possível comprimir");
+    return last;
+  });
+}
+function addPhotos(files) {
+  if (!files || files.length === 0) return;
+  state.photoError = "";
+  var selected = Array.prototype.slice.call(files);
+  var room = MAX_FOTOS - state.draft.fotos.length;
+  if (room <= 0) {
+    state.photoError = "Limite de " + MAX_FOTOS + " fotos por report atingido. Remova alguma para anexar outra.";
+    render();
+    return;
+  }
+  var toAdd = selected.slice(0, room);
+  var problems = [];
+  if (selected.length > room) {
+    problems.push("Só couberam " + room + " foto(s) (limite de " + MAX_FOTOS + " por report); o restante não foi anexado.");
+  }
+  var added = [];
+  var chain = Promise.resolve();
+  toAdd.forEach(function (file, index) {
+    chain = chain.then(function () {
+      state.photoBusy = "Comprimindo e anexando foto " + (index + 1) + " de " + toAdd.length + "…";
+      render();
+      if (file.type && file.type.indexOf("image/") !== 0) {
+        problems.push("“" + file.name + "” não é uma imagem e foi ignorado.");
+        return null;
+      }
+      return compressPhoto(file).then(function (compressed) {
+        added.push({
+          dataUrl: compressed.dataUrl, legenda: "", associacao: "",
+          width: compressed.width, height: compressed.height, sizeBytes: compressed.sizeBytes
+        });
+      }).catch(function () {
+        problems.push("“" + file.name + "”: não foi possível ler essa foto neste aparelho.");
+      });
+    });
+  });
+  chain.then(function () {
+    state.photoBusy = "";
+    if (added.length > 0) {
+      state.draft.fotos = state.draft.fotos.concat(added).slice(0, MAX_FOTOS);
+      state.isExample = false;
+      state.notice = added.length + " foto(s) anexada(s). Escreva uma legenda curta em cada uma e salve o report para ficarem no histórico deste aparelho.";
+      autosaveDraft();
+    }
+    if (problems.length > 0) state.photoError = problems.join(" ");
+    render();
+  });
+}
+
+/* ================= Eventos ================= */
+document.addEventListener("click", function (event) {
+  var el = event.target.closest("[data-action]");
+  if (!el) return;
+  var action = el.getAttribute("data-action");
+  var d = state.draft;
+  var index = el.hasAttribute("data-index") ? Number(el.getAttribute("data-index")) : -1;
+  if (action === "aba") {
+    state.tab = el.getAttribute("data-tab");
+    state.confirmDeleteId = null;
+    render();
+    window.scrollTo(0, 0);
+  } else if (action === "novo-report") {
+    if (!state.isExample && draftHasContent(d) && !state.confirmNew) {
+      state.confirmNew = true;
+      setNotice("Começar um novo report limpa o formulário atual. Toque em “Confirmar novo report?” para continuar — o que já foi salvo continua no histórico deste aparelho.");
+      setTimeout(function () { if (state.confirmNew) { state.confirmNew = false; render(); } }, 5000);
+    } else {
+      startBlank();
+    }
+  } else if (action === "limpar-exemplo") {
+    startBlank();
+  } else if (action === "toggle-header") {
+    state.headerOpen = !state.headerOpen;
+    render();
+  } else if (action === "toggle-ajuda") {
+    state.showPostoHelp = !state.showPostoHelp;
+    render();
+  } else if (action === "organizar-notas") {
+    if (state.notes.trim().length < 10) {
+      state.notesError = "Cole anotações um pouco mais completas para a sugestão funcionar.";
+      render();
+      return;
+    }
+    state.notesError = "";
+    state.suggestion = organizeNotes(state.notes.trim());
+    state.applied = {};
+    setNotice("Sugestão local pronta. Revise item a item e aplique só o que estiver certo — nada foi inventado, e os tubos você lança na seção 2.");
+  } else if (action === "aplicar-sugestao") {
+    var key = el.getAttribute("data-key");
+    var s = state.suggestion;
+    if (!s) return;
+    if (key === "resumo") d.resumo = s.resumo;
+    if (key === "ocorrencias") d.ocorrencias = s.ocorrencias;
+    if (key === "paradas") d.paradas = s.paradas;
+    if (key === "seguranca") d.seguranca = s.seguranca;
+    if (key === "pendencias") d.pendencias = clone(s.pendencias);
+    if (key === "uim" && s.uim !== null) d.uim = s.uim;
+    state.isExample = false;
+    state.applied[key] = true;
+    render();
+    autosaveDraft();
+  } else if (action === "prefixo") {
+    changeTubePrefix(el.getAttribute("data-value"));
+  } else if (action === "toggle-tubo") {
+    if (state.expanded.has(index)) state.expanded.delete(index);
+    else state.expanded.add(index);
+    render();
+  } else if (action === "recolher-todos") {
+    state.expanded = new Set();
+    render();
+  } else if (action === "expandir-todos") {
+    state.expanded = new Set(d.tubos.map(function (_, i) { return i; }));
+    render();
+  } else if (action === "situacao") {
+    var tubo = clone(d.tubos[index]);
+    var kind = el.getAttribute("data-kind");
+    if (kind === "corte") {
+      if (tubo.corteCompressao) {
+        tubo.corteCompressao = false;
+        d.tubos[index] = tubo;
+        render(); autosaveDraft();
+      } else {
+        tubo.corteCompressao = true;
+        tubo.pendenciaGeral = false;
+        tubo.naoAcompanhado = false;
+        finishTubo(index, tubo);
+      }
+    } else if (kind === "pendencia") {
+      tubo.pendenciaGeral = !tubo.pendenciaGeral;
+      if (tubo.pendenciaGeral) { tubo.corteCompressao = false; tubo.naoAcompanhado = false; }
+      d.tubos[index] = tubo;
+      render(); autosaveDraft();
+    } else if (kind === "naoacompanhado") {
+      tubo.naoAcompanhado = !tubo.naoAcompanhado;
+      if (tubo.naoAcompanhado) { tubo.corteCompressao = false; tubo.pendenciaGeral = false; }
+      d.tubos[index] = tubo;
+      render(); autosaveDraft();
+    }
+  } else if (action === "marcar-todos") {
+    var t2 = clone(d.tubos[index]);
+    t2.itens = t2.itens.map(function (i) {
+      return { item: i.item, status: "conforme", disposicao: "", observacao: i.observacao };
+    });
+    finishTubo(index, t2);
+  } else if (action === "duplicar-tubo") {
+    var original = d.tubos[index];
+    var copy = clone(original);
+    copy.numero = "";
+    d.tubos.splice(index + 1, 0, copy);
+    var nextExpanded = new Set();
+    state.expanded.forEach(function (i) { nextExpanded.add(i > index ? i + 1 : i); });
+    nextExpanded.add(index + 1);
+    state.expanded = nextExpanded;
+    render(); autosaveDraft();
+  } else if (action === "remover-tubo") {
+    d.tubos.splice(index, 1);
+    var shifted = new Set();
+    state.expanded.forEach(function (i) {
+      if (i < index) shifted.add(i);
+      else if (i > index) shifted.add(i - 1);
+    });
+    state.expanded = shifted;
+    render(); autosaveDraft();
+  } else if (action === "adicionar-tubo") {
+    addTubos([blankTubo()]);
+  } else if (action === "adicionar-varios") {
+    addTubos(parseBulkNumeros().map(function (numero) { return blankTubo(numero); }));
+  } else if (action === "adicionar-varios-copiando") {
+    var ultimo = d.tubos[d.tubos.length - 1];
+    if (!ultimo) return;
+    addTubos(parseBulkNumeros().map(function (numero) {
+      var c = clone(ultimo);
+      c.numero = numero;
+      return c;
+    }));
+  } else if (action === "item-status") {
+    var itemIndex = Number(el.getAttribute("data-item"));
+    var status = el.getAttribute("data-status");
+    var item = d.tubos[index].itens[itemIndex];
+    if (item.status === status) {
+      item.status = "";
+    } else {
+      item.status = status;
+      if (status === "conforme") item.disposicao = "";
+    }
+    render(); autosaveDraft();
+  } else if (action === "item-disposicao") {
+    d.tubos[index].itens[Number(el.getAttribute("data-item"))].disposicao = el.getAttribute("data-value");
+    render(); autosaveDraft();
+  } else if (action === "pendencia-geral-motivo") {
+    d.tubos[index].pendenciaGeralDescricao = el.getAttribute("data-value");
+    render(); autosaveDraft();
+  } else if (action === "naoacompanhado-obs") {
+    d.tubos[index].naoAcompanhadoObservacao = el.getAttribute("data-value");
+    render(); autosaveDraft();
+  } else if (action === "gerar-descricao") {
+    state.descricaoError = "";
+    if (!hasDescricaoInput(d)) {
+      state.descricaoError = "Preencha pelo menos parte do report — resumo, verificações, ocorrências, paradas, segurança ou pendências — antes de gerar a descrição.";
+      render();
+      return;
+    }
+    if (d.descricaoPosto.trim() !== "" && !state.confirmRegenDescricao) {
+      state.confirmRegenDescricao = true;
+      render();
+      return;
+    }
+    d.descricaoPosto = generateDescricaoLocal(d);
+    state.confirmRegenDescricao = false;
+    setNotice("Descrição do Posto gerada a partir do que você preencheu. Revise e edite o texto antes de salvar ou enviar.");
+    autosaveDraft();
+  } else if (action === "gerar-descricao-confirmar") {
+    d.descricaoPosto = generateDescricaoLocal(d);
+    state.confirmRegenDescricao = false;
+    setNotice("Descrição do Posto gerada a partir do que você preencheu. Revise e edite o texto antes de salvar ou enviar.");
+    autosaveDraft();
+  } else if (action === "gerar-descricao-cancelar") {
+    state.confirmRegenDescricao = false;
+    render();
+  } else if (action === "limpar-descricao") {
+    d.descricaoPosto = "";
+    state.confirmRegenDescricao = false;
+    state.descricaoError = "";
+    render(); autosaveDraft();
+  } else if (action === "atalho-texto") {
+    d[el.getAttribute("data-field")] = el.getAttribute("data-value");
+    render(); autosaveDraft();
+  } else if (action === "adicionar-pendencia") {
+    d.pendencias.push({ texto: "", responsavel: "", prazo: "" });
+    render(); autosaveDraft();
+  } else if (action === "remover-pendencia") {
+    d.pendencias.splice(index, 1);
+    render(); autosaveDraft();
+  } else if (action === "sem-pendencias") {
+    d.pendencias = [{ texto: "Sem pendências.", responsavel: "", prazo: "" }];
+    render(); autosaveDraft();
+  } else if (action === "uim") {
+    d.uim = el.getAttribute("data-value") === "1";
+    render(); autosaveDraft();
+  } else if (action === "remover-foto") {
+    d.fotos.splice(index, 1);
+    render(); autosaveDraft();
+  } else if (action === "copiar-email") {
+    copyText(buildEmailBody(d)).then(function (ok) {
+      if (!ok) {
+        setNotice("Não foi possível copiar automaticamente neste aparelho. Selecione o texto na prévia do e-mail e copie manualmente.");
+        return;
+      }
+      state.emailCopied = true;
+      setNotice("Texto do e-mail copiado. Cole no e-mail corporativo, confira o assunto e anexe o PDF com as fotos." + warningsText(d));
+      setTimeout(function () { state.emailCopied = false; renderActionBar(); }, 2500);
+    });
+  } else if (action === "copiar-assunto") {
+    copyText(buildSubject(d)).then(function (ok) {
+      if (!ok) {
+        setNotice("Não foi possível copiar o assunto automaticamente neste aparelho. Selecione o assunto na prévia e copie manualmente.");
+        return;
+      }
+      state.subjectCopied = true;
+      render();
+      setTimeout(function () { state.subjectCopied = false; render(); }, 2500);
+    });
+  } else if (action === "gerar-pdf") {
+    var report = clone(d);
+    report.tubos = completedTubos(d);
+    handlePdf(report, state.isExample);
+  } else if (action === "salvar") {
+    handleSave();
+  } else if (action === "fechar-pdf") {
+    closePdfReady();
+  } else if (action === "compartilhar-pdf") {
+    var ready = state.pdfReady;
+    if (!ready || !ready.file) return;
+    navigator.share({ files: [ready.file], title: ready.filename }).then(function () {
+      setNotice("PDF compartilhado: " + ready.filename +
+        ". Se você escolheu “Salvar em Arquivos”, ele está no app Arquivos, na pasta Downloads.");
+    }).catch(function (error) {
+      if (error && error.name === "AbortError") {
+        setNotice("Você fechou a folha de compartilhamento sem salvar. O PDF continua pronto aqui: toque em Compartilhar de novo ou em Abrir PDF.");
+      } else {
+        setNotice("O compartilhamento não abriu neste aparelho. Toque em Abrir PDF e, no iPhone, use Compartilhar > “Salvar em Arquivos”.");
+      }
+    });
+  } else if (action === "abrir-report" || action === "duplicar-report" || action === "pdf-report") {
+    var id = Number(el.getAttribute("data-id"));
+    var found = null;
+    historyReports.forEach(function (r) { if (r.id === id) found = r; });
+    if (!found) return;
+    if (action === "pdf-report") {
+      var rep = clone(found);
+      rep.tubos = completedTubos(rep);
+      handlePdf(rep, false);
+      return;
+    }
+    var opened = normalizeDraft(clone(found));
+    if (action === "duplicar-report") {
+      opened.id = null;
+      opened.reportDate = todayISO();
+      opened.fotos = [];
+    }
+    state.draft = opened;
+    state.isExample = false;
+    state.descricaoError = "";
+    state.confirmRegenDescricao = false;
+    state.suggestion = null;
+    state.expanded = expandedForTubos(opened.tubos);
+    if (state.expanded.size === 0) state.expanded.add(0);
+    state.tab = "novo";
+    setNotice(action === "abrir-report"
+      ? "Report de " + formatDate(found.reportDate) + " aberto para edição."
+      : "Cópia do report de " + formatDate(found.reportDate) + " como base de hoje, sem as fotos do turno anterior. Ajuste e salve como novo.");
+    autosaveDraft();
+    window.scrollTo(0, 0);
+  } else if (action === "excluir") {
+    state.confirmDeleteId = Number(el.getAttribute("data-id"));
+    render();
+  } else if (action === "excluir-cancelar") {
+    state.confirmDeleteId = null;
+    render();
+  } else if (action === "excluir-confirmar") {
+    var deleteId = Number(el.getAttribute("data-id"));
+    var next = historyReports.filter(function (r) { return r.id !== deleteId; });
+    if (lsSet(LS_HISTORY, next)) {
+      historyReports = next;
+      state.confirmDeleteId = null;
+      setNotice("Flash report removido do histórico deste aparelho.");
+    } else {
+      setNotice("Não foi possível excluir agora. Tente de novo.");
+    }
+  }
+});
+document.addEventListener("input", function (event) {
+  var el = event.target;
+  var d = state.draft;
+  if (el.id === "notas") {
+    state.notes = el.value;
+    if (state.notesError) { state.notesError = ""; }
+    return;
+  }
+  if (el.id === "tubos-varios") { state.bulkNumeros = el.value; return; }
+  if (el.id === "busca-historico") {
+    state.historyQuery = el.value;
+    var pos = el.selectionStart;
+    render();
+    var again = document.getElementById("busca-historico");
+    if (again) { again.focus(); try { again.setSelectionRange(pos, pos); } catch (e) { /* segue */ } }
+    return;
+  }
+  if (el.hasAttribute("data-prefixo-manual")) {
+    /* Manual: aplica ao sair do campo (change), para não re-renderizar digitando. */
+    return;
+  }
+  if (el.hasAttribute("data-bind")) {
+    d[el.getAttribute("data-bind")] = el.value;
+    if (el.getAttribute("data-bind") === "descricaoPosto") state.confirmRegenDescricao = false;
+    updateDerived();
+    return;
+  }
+  if (el.hasAttribute("data-tubo-numero")) {
+    var idx = Number(el.getAttribute("data-tubo-numero"));
+    d.tubos[idx].numero = numeroFromSuffix(el.value, d.tubePrefix);
+    updateDerived();
+    return;
+  }
+  if (el.hasAttribute("data-tubo-field")) {
+    d.tubos[Number(el.getAttribute("data-index"))][el.getAttribute("data-tubo-field")] = el.value;
+    updateDerived();
+    return;
+  }
+  if (el.hasAttribute("data-item-field")) {
+    d.tubos[Number(el.getAttribute("data-index"))].itens[Number(el.getAttribute("data-item"))][el.getAttribute("data-item-field")] = el.value;
+    updateDerived();
+    return;
+  }
+  if (el.hasAttribute("data-pendencia-field")) {
+    d.pendencias[Number(el.getAttribute("data-index"))][el.getAttribute("data-pendencia-field")] = el.value;
+    updateDerived();
+    return;
+  }
+  if (el.hasAttribute("data-foto-field")) {
+    d.fotos[Number(el.getAttribute("data-index"))][el.getAttribute("data-foto-field")] = el.value;
+    autosaveDraft();
+  }
+});
+document.addEventListener("change", function (event) {
+  var el = event.target;
+  var d = state.draft;
+  if (el.id === "foto-camera" || el.id === "foto-galeria") {
+    addPhotos(el.files);
+    el.value = "";
+    return;
+  }
+  if (el.id === "filtro-turno") {
+    state.historyShift = el.value;
+    render();
+    return;
+  }
+  if (el.hasAttribute("data-prefixo-manual")) {
+    changeTubePrefix(el.value);
+    return;
+  }
+  if (el.hasAttribute("data-tubo-numero")) {
+    var idx = Number(el.getAttribute("data-tubo-numero"));
+    d.tubos[idx].numero = completeTubeNumber(tubeSuffix(d.tubos[idx].numero, d.tubePrefix), d.tubePrefix);
+    el.value = tubeSuffix(d.tubos[idx].numero, d.tubePrefix);
+    updateDerived();
+    return;
+  }
+  if (el.hasAttribute("data-foto-field")) {
+    d.fotos[Number(el.getAttribute("data-index"))][el.getAttribute("data-foto-field")] = el.value;
+    autosaveDraft();
+  }
+});
+document.addEventListener("paste", function (event) {
+  var el = event.target;
+  if (!el.hasAttribute || !el.hasAttribute("data-tubo-numero")) return;
+  var pasted = event.clipboardData ? event.clipboardData.getData("text") : "";
+  /* Colou o número completo: entra sem duplicar o prefixo. */
+  if (pasted.trim() !== "" && tubeRest(pasted.trim(), state.draft.tubePrefix) !== null) {
+    event.preventDefault();
+    var idx = Number(el.getAttribute("data-tubo-numero"));
+    state.draft.tubos[idx].numero = completeTubeNumber(pasted, state.draft.tubePrefix);
+    el.value = tubeSuffix(state.draft.tubos[idx].numero, state.draft.tubePrefix);
+    updateDerived();
+  }
+});
+render();
+</script>
+</body>
+</html>
