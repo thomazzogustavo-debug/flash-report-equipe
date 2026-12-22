@@ -4261,7 +4261,8 @@ var state = {
     confirmarSemAdmin: false },
   senhaForm: { atual: "", nova: "", confirmar: "" },
   usuarios: null, usuariosBusy: false, usuariosMsg: "",
-  zerarAberto: false, zerarTexto: "", zerarBusy: false,
+  sobreAberto: false,
+  zerarAbertoEm: "", zerarTexto: "", zerarBusy: false,
   zerarMsg: "", zerarErro: "",
   usuarioForm: { nome: "", usuario: "", papel: "verificador",
     classificacao: "verificador",
@@ -4951,25 +4952,48 @@ function limparHistoricoLocal() {
   state.tab = "novo";
   autosaveDraft();
 }
+function zerarInputId(contexto) {
+  return "zerar-confirmacao-" + (contexto || state.zerarAbertoEm || "sobre");
+}
+function focarCampoZerar() {
+  var campo = document.getElementById(zerarInputId());
+  if (!campo) return;
+  campo.focus({ preventScroll: true });
+  try {
+    campo.setSelectionRange(campo.value.length, campo.value.length);
+  } catch (e) { /* campo sem seleção programática: segue */ }
+  var rect = campo.getBoundingClientRect
+    ? campo.getBoundingClientRect() : null;
+  if (rect && (rect.bottom < 0 || rect.top > window.innerHeight) &&
+      campo.scrollIntoView) {
+    campo.scrollIntoView({ block: "nearest" });
+  }
+}
+function renderZerarPreservando(focar) {
+  var scrollY = window.scrollY;
+  render();
+  window.scrollTo(0, scrollY);
+  if (focar) focarCampoZerar();
+}
 function zerarHistorico() {
   if (String(state.zerarTexto || "").trim() !== "ZERAR") {
     state.zerarErro = "Digite ZERAR exatamente para confirmar.";
-    render();
+    renderZerarPreservando(true);
     return;
   }
   if (serverUrl() && !authEhAdmin()) {
     state.zerarErro = "Somente o administrador pode zerar o " +
       "histórico e a análise.";
-    render();
+    renderZerarPreservando(true);
     return;
   }
   state.zerarBusy = true;
   state.zerarErro = "";
-  render();
+  renderZerarPreservando(true);
   var concluir = function (mensagem) {
     limparHistoricoLocal();
     state.zerarBusy = false;
-    state.zerarAberto = false;
+    state.zerarAbertoEm = "";
     state.zerarTexto = "";
     state.zerarMsg = mensagem;
     setNotice(mensagem);
@@ -4989,12 +5013,14 @@ function zerarHistorico() {
       state.zerarBusy = false;
       state.zerarErro = "Não consegui zerar no servidor: " +
         erro.message + " Nada foi apagado neste aparelho.";
-      render();
+      renderZerarPreservando(true);
     });
 }
-function zerarHistoricoHtml() {
+function zerarHistoricoHtml(contexto) {
+  contexto = contexto || "sobre";
   if (serverUrl() && !authEhAdmin()) return "";
-  var inner = '<div style="margin-top:.9rem;border-top:1px solid ' +
+  var inner = '<div data-zerar-painel="' + contexto +
+    '" style="margin-top:.9rem;border-top:1px solid ' +
     'var(--border);padding-top:.9rem">' +
     '<p style="margin:0;font-weight:600">Zerar histórico e análise</p>' +
     '<p class="small-dim" style="margin:.4rem 0 0">' +
@@ -5013,10 +5039,11 @@ function zerarHistoricoHtml() {
     inner += '<p class="error-box" role="alert">' +
       esc(state.zerarErro) + "</p>";
   }
-  if (!state.zerarAberto) {
+  if (state.zerarAbertoEm !== contexto) {
     inner += '<div class="row" style="margin-top:.6rem">' +
       '<button type="button" class="btn btn-sm btn-danger" ' +
-      'data-action="zerar-abrir">Zerar histórico e análise</button></div>';
+      'data-action="zerar-abrir" data-zerar-contexto="' + contexto +
+      '">Zerar histórico e análise</button></div>';
   } else {
     inner += '<div class="error-box" role="alert"><strong>Confirmação forte:</strong> ' +
       "isso apaga o histórico e a análise" +
@@ -5025,21 +5052,24 @@ function zerarHistoricoHtml() {
       (serverUrl() ? " (só restaurando o backup automático)" : "") +
       '. Para confirmar, digite <strong>ZERAR</strong> abaixo.</div>' +
       '<div style="display:grid;gap:.6rem;margin-top:.7rem">' +
-      '<div><label class="label" for="zerar-confirmacao">' +
+      '<div><label class="label" for="' + zerarInputId(contexto) + '">' +
       'Digite ZERAR para confirmar</label>' +
-      '<input class="input" id="zerar-confirmacao" autocomplete="off" ' +
+      '<input class="input" id="' + zerarInputId(contexto) +
+      '" data-zerar-confirmacao autocomplete="off" ' +
       'placeholder="ZERAR" value="' + esc(state.zerarTexto) + '" /></div></div>' +
       '<div class="row" style="gap:.5rem;flex-wrap:wrap;margin-top:.7rem">' +
       '<button type="button" class="btn btn-sm btn-danger-solid" ' +
+      'data-zerar-confirmar-btn ' +
       (state.zerarBusy ||
         String(state.zerarTexto || "").trim() !== "ZERAR"
         ? "disabled " : "") +
-      'data-action="zerar-confirmar">' +
+      'data-action="zerar-confirmar" data-zerar-contexto="' + contexto + '">' +
       (state.zerarBusy ? "Zerando…" :
         "Confirmar: zerar histórico e análise") + "</button>" +
       '<button type="button" class="btn btn-sm" ' +
       (state.zerarBusy ? "disabled " : "") +
-      'data-action="zerar-cancelar">Cancelar</button></div>';
+      'data-action="zerar-cancelar" data-zerar-contexto="' + contexto +
+      '">Cancelar</button></div>';
   }
   return inner + "</div>";
 }
@@ -5048,7 +5078,7 @@ function contaHtml() {
     return '<p class="small-dim" style="margin:.6rem 0 0">Sem servidor ' +
       "configurado, o DPV funciona sem login, só neste aparelho. " +
       "Com servidor, o login da equipe é obrigatório.</p>" +
-      zerarHistoricoHtml();
+      zerarHistoricoHtml("sobre");
   }
   if (!state.authUser) return "";
   var u = state.authUser;
@@ -5072,7 +5102,7 @@ function contaHtml() {
       ? '<button type="button" class="btn btn-sm" data-action="aba" data-tab="usuarios">Usuários da equipe</button>'
       : "") +
     '<button type="button" class="btn btn-sm" data-action="auth-sair">Sair</button>' +
-    "</div>" + zerarHistoricoHtml() + "</div>";
+    "</div>" + zerarHistoricoHtml("sobre") + "</div>";
   return html;
 }
 /* Opções do campo único Planta/Área para seletores. */
@@ -5437,7 +5467,7 @@ function usuariosHtml() {
     "", inner + lista) + plantasAreasHtml("usuarios-pa-") +
     sectionHtml("§", "Histórico e análise", "var(--accent)",
       "Somente o administrador zera, com confirmação forte e backup automático no servidor.",
-      "", zerarHistoricoHtml());
+      "", zerarHistoricoHtml("usuarios"));
 }
 
 
@@ -9225,7 +9255,10 @@ function render() {
     : state.tab === "nc" ? ncHtml() : montarHtml(d);
   html += '<footer class="credit"><div class="credit-row">' +
     '<p class="credit-text">DPV — Digitalização do Processo de Verificação — criado e desenvolvido por <strong>Gustavo Thomazzo</strong>, Verificação e Controle</p>' +
-    '<details class="sobre"><summary>' + icon("help", 16) + " Sobre " + icon("chevDown", 15) + "</summary>" +
+    '<details class="sobre" id="sobre-details"' +
+    ((state.sobreAberto || state.zerarAbertoEm === "sobre")
+      ? " open" : "") + '><summary>' + icon("help", 16) +
+    " Sobre " + icon("chevDown", 15) + "</summary>" +
     '<div class="sobre-box"><p class="eyebrow" style="font-size:1.05rem">Sobre o DPV</p>' +
     '<p style="margin:.4rem 0 0">Sistema criado e desenvolvido por Gustavo Thomazzo na Verificação e Controle para digitalizar o processo de verificação da equipe — flash report por posto, não conformidades e análise. Foi testada em uso real nos turnos dele.</p>' +
     '<p style="margin:.6rem 0 0">Sem servidor configurado, funciona sem conta, direto no navegador. Com o servidor da qualidade, o login da equipe é obrigatório e cada pessoa entra com seu usuário. Cada verificador monta o report, copia o texto do e-mail, gera o PDF e envia pelo próprio e-mail corporativo para Felipe Cunha, Raul Wolf Rego e Carlos Henrique Monteiro. O histórico fica salvo no aparelho de quem usa; com o servidor da qualidade configurado abaixo, o report também é gravado no banco da equipe. O registro no UIM continua sendo feito à parte, no sistema da fábrica.</p>' +
@@ -10057,6 +10090,14 @@ function addPhotos(files) {
 }
 
 /* ================= Eventos ================= */
+/* O <details> do Sobre é recriado a cada render; guardar o estado
+   aberto evita fechar o painel (e a tela subir) ao clicar/digitar
+   dentro dele, por exemplo na confirmação de zerar. */
+document.addEventListener("toggle", function (event) {
+  if (event.target && event.target.id === "sobre-details") {
+    state.sobreAberto = !!event.target.open;
+  }
+}, true);
 document.addEventListener("click", function (event) {
   var el = event.target.closest("[data-action]");
   if (!el) return;
@@ -10144,17 +10185,29 @@ document.addEventListener("click", function (event) {
       autosaveDraft();
     }
   } else if (action === "zerar-abrir") {
-    state.zerarAberto = true;
+    state.zerarAbertoEm = el.getAttribute("data-zerar-contexto") || "sobre";
+    if (state.zerarAbertoEm === "sobre") state.sobreAberto = true;
     state.zerarTexto = "";
     state.zerarErro = "";
     state.zerarMsg = "";
-    render();
+    renderZerarPreservando(true);
   } else if (action === "zerar-cancelar") {
-    state.zerarAberto = false;
+    var contextoCancelar = el.getAttribute("data-zerar-contexto") ||
+      state.zerarAbertoEm || "sobre";
+    state.zerarAbertoEm = "";
     state.zerarTexto = "";
     state.zerarErro = "";
+    var scrollCancelar = window.scrollY;
     render();
+    window.scrollTo(0, scrollCancelar);
+    var botaoZerar = document.querySelector(
+      '[data-action="zerar-abrir"][data-zerar-contexto="' +
+      contextoCancelar + '"]');
+    if (botaoZerar) botaoZerar.focus({ preventScroll: true });
   } else if (action === "zerar-confirmar") {
+    state.zerarAbertoEm = el.getAttribute("data-zerar-contexto") ||
+      state.zerarAbertoEm || "sobre";
+    if (state.zerarAbertoEm === "sobre") state.sobreAberto = true;
     zerarHistorico();
   } else if (action === "usuario-criar") {
     criarUsuario();
@@ -10798,14 +10851,18 @@ document.addEventListener("input", function (event) {
     "usuario-confirmar": ["usuarioForm", "confirmar"],
     "redefinir-senha": ["redefinirForm", "senha"],
     "redefinir-confirmar": ["redefinirForm", "confirmar"] };
-  if (el.id === "zerar-confirmacao") {
+  if (el.hasAttribute && el.hasAttribute("data-zerar-confirmacao")) {
+    /* Sem render a cada tecla: recriar a página fechava o Sobre,
+       perdia o foco e fazia a tela subir. Só libera/bloqueia o
+       botão de confirmar no próprio painel. */
     state.zerarTexto = el.value;
-    render();
-    var campoZerar = document.getElementById("zerar-confirmacao");
-    if (campoZerar) {
-      campoZerar.focus();
-      campoZerar.setSelectionRange(campoZerar.value.length,
-        campoZerar.value.length);
+    var painelZerar = el.closest
+      ? el.closest("[data-zerar-painel]") : null;
+    var botaoConfirmar = painelZerar && painelZerar.querySelector
+      ? painelZerar.querySelector("[data-zerar-confirmar-btn]") : null;
+    if (botaoConfirmar) {
+      botaoConfirmar.disabled = state.zerarBusy ||
+        String(el.value || "").trim() !== "ZERAR";
     }
     return;
   }
