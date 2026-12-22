@@ -399,7 +399,7 @@ var ITEM_UNIDADES = {
   "Condutividade da Granalha Jato II": "µS/cm",
   "Contaminação da Granalha": "%", "Visual do Jateamento": "",
   "Grau de Limpeza do Jateamento": "",
-  "Contaminação da Superfície": "mg/m²",
+  "Contaminação da Superfície": "ISO 8502-3 — Classe/Rating",
   "Altura da Solda Externa": "mm", "Rugosidade": "µm",
   "Visual do Revestimento": "",
   "Espessura do Adesivo Híbrido": "µm",
@@ -427,13 +427,33 @@ var ITEM_UNIDADES = {
 function unidadeDoItem(item) {
   return ITEM_UNIDADES[String(item || "").trim()] || "";
 }
+var ITEM_CONTAMINACAO_SUPERFICIE = "Contaminação da Superfície";
 function formatarValorItem(item, valor) {
   var texto = String(valor == null ? "" : valor).trim();
   var unidade = unidadeDoItem(item);
   if (!texto || !unidade) return texto;
+  /* Contaminação da Superfície: ISO 8502-3, Classe e Rating.
+     "2/3" vira "Classe 2 / Rating 3 (ISO 8502-3)". */
+  if (String(item || "").trim() === ITEM_CONTAMINACAO_SUPERFICIE) {
+    if (/8502/.test(texto)) return texto;
+    var m = texto.match(
+      /^(?:classe\s*)?([0-9]+)\s*(?:\/|,|e|-)\s*(?:rating\s*)?([0-9]+)$/i);
+    if (m) return "Classe " + m[1] + " / Rating " + m[2] + " (ISO 8502-3)";
+    m = texto.match(/^classe\s*([0-9]+)(?:\s*,?\s*rating\s*([0-9]+))?$/i);
+    if (m) return "Classe " + m[1] +
+      (m[2] ? " / Rating " + m[2] : "") + " (ISO 8502-3)";
+    return texto;
+  }
   if (!/^[-+]?\d+(?:[.,]\d+)?$/.test(texto)) return texto;
   return (unidade === "%" || unidade === "°")
     ? texto + unidade : texto + " " + unidade;
+}
+function placeholderValorItem(item) {
+  if (String(item || "").trim() === ITEM_CONTAMINACAO_SUPERFICIE) {
+    return "Classe/Rating (ISO 8502-3) — ex.: Classe 2 / Rating 3";
+  }
+  var unidade = unidadeDoItem(item);
+  return unidade ? "Valor (" + unidade + ")" : "Valor (opcional)";
 }
 function itemComUnidade(item) {
   var unidade = unidadeDoItem(item);
@@ -6219,7 +6239,8 @@ function ncHtml() {
     ncCampo("nc-valor-medido",
       "Valor medido" + (unidadeDoItem(nc.item)
         ? " (" + unidadeDoItem(nc.item) + ")" : " (opcional)"),
-      ncInput("nc-valor-medido", "valor_medido", nc.valor_medido)) +
+      ncInput("nc-valor-medido", "valor_medido", nc.valor_medido,
+        'placeholder="' + esc(placeholderValorItem(nc.item)) + '"')) +
     "</div>";
   /* Severidade / ocorrência / detecção, sem pontuação inventada. */
   NC_DIMENSOES.forEach(function (dim) { html += ncDimensaoHtml(nc, dim); });
@@ -8080,8 +8101,7 @@ function entryHtml(d, entry, kind, tuboIndex, itemIndex, contexto) {
       dataAttrs + ">" + icon(icone, 14) + " " + rotulo + "</button>";
   }
   var unidadeItem = unidadeDoItem(entry.item);
-  var placeholderValor = unidadeItem
-    ? "Valor (" + unidadeItem + ")" : "Valor (opcional)";
+  var placeholderValor = placeholderValorItem(entry.item);
   if (postoTemOrvalho(posto, d) && entry.item === ITEM_ORVALHO) {
     placeholderValor = "Calculado ou valor (°C)";
   }
@@ -8093,7 +8113,7 @@ function entryHtml(d, entry, kind, tuboIndex, itemIndex, contexto) {
     esc(entry.item) + " (opcional)</label>" +
     '<input class="input item-value" id="' + idBase + '-valor" ' + fieldAttr +
     '="value"' + dataAttrs + ' maxlength="60" autocomplete="off" ' +
-    'placeholder="' + placeholderValor + '" value="' + esc(entry.value || "") + '" /></div>' +
+    'placeholder="' + esc(placeholderValor) + '" title="' + esc(placeholderValor) + '" value="' + esc(entry.value || "") + '" /></div>' +
     '<div class="status-grid" role="group" aria-label="Status de ' +
     esc(entry.item) + (contexto ? " " + esc(contexto) : "") + '">' +
     statusBtn("conforme", "status-ok", "check", "Conforme") +
