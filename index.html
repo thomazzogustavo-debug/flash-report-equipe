@@ -4261,6 +4261,8 @@ var state = {
     confirmarSemAdmin: false },
   senhaForm: { atual: "", nova: "", confirmar: "" },
   usuarios: null, usuariosBusy: false, usuariosMsg: "",
+  zerarAberto: false, zerarTexto: "", zerarBusy: false,
+  zerarMsg: "", zerarErro: "",
   usuarioForm: { nome: "", usuario: "", papel: "verificador",
     classificacao: "verificador",
     senha: "", confirmar: "", plant_id: "", area_id: "" },
@@ -4922,11 +4924,131 @@ function loginHtml() {
     "</section>";
   return '<main class="wrap" style="max-width:34rem">' + inner + "</main>";
 }
+/* Zerar histórico e análise (só administrador no servidor; sem
+   servidor, só neste aparelho). Apaga reports, NCs, fotos, auditoria,
+   filas e histórico local; mantém usuários, projetos, Planta/Área,
+   postos e preferências. No servidor, backup automático antes. */
+function limparHistoricoLocal() {
+  historyReports = [];
+  localNcs = [];
+  [LS_HISTORY, LS_QUEUE, LS_NCS, LS_NC_QUEUE, LS_NC_DRAFT,
+   LS_DRAFT].forEach(function (key) {
+    try { localStorage.removeItem(key); } catch (e) { /* segue */ }
+  });
+  state.nc = null;
+  state.consultaReports = null;
+  state.consultaAnalise = null;
+  state.consultaDetalhe = null;
+  state.consultaNcs = null;
+  state.consultaAnaliseNc = null;
+  state.confirmDeleteId = null;
+  consolidadoResetar();
+  state.draft = blankDraft(prefs);
+  state.isExample = false;
+  aplicarNomeCadastro(true);
+  aplicarPlantaAreaCadastro(true);
+  state.expanded = new Set(ehExtrusora(state.draft) ? [] : [0]);
+  state.tab = "novo";
+  autosaveDraft();
+}
+function zerarHistorico() {
+  if (String(state.zerarTexto || "").trim() !== "ZERAR") {
+    state.zerarErro = "Digite ZERAR exatamente para confirmar.";
+    render();
+    return;
+  }
+  if (serverUrl() && !authEhAdmin()) {
+    state.zerarErro = "Somente o administrador pode zerar o " +
+      "histórico e a análise.";
+    render();
+    return;
+  }
+  state.zerarBusy = true;
+  state.zerarErro = "";
+  render();
+  var concluir = function (mensagem) {
+    limparHistoricoLocal();
+    state.zerarBusy = false;
+    state.zerarAberto = false;
+    state.zerarTexto = "";
+    state.zerarMsg = mensagem;
+    setNotice(mensagem);
+    window.scrollTo(0, 0);
+  };
+  if (!serverUrl()) {
+    concluir("Histórico e análise zerados neste aparelho. " +
+      "Projetos, Planta/Área, postos e preferências mantidos.");
+    return;
+  }
+  authPost("/admin/zerar-historico", { confirmacao: "ZERAR" })
+    .then(function (data) {
+      concluir((data && data.mensagem) ||
+        "Histórico e análise zerados no servidor e neste aparelho.");
+    })
+    .catch(function (erro) {
+      state.zerarBusy = false;
+      state.zerarErro = "Não consegui zerar no servidor: " +
+        erro.message + " Nada foi apagado neste aparelho.";
+      render();
+    });
+}
+function zerarHistoricoHtml() {
+  if (serverUrl() && !authEhAdmin()) return "";
+  var inner = '<div style="margin-top:.9rem;border-top:1px solid ' +
+    'var(--border);padding-top:.9rem">' +
+    '<p style="margin:0;font-weight:600">Zerar histórico e análise</p>' +
+    '<p class="small-dim" style="margin:.4rem 0 0">' +
+    (serverUrl()
+      ? "Somente o administrador. Apaga reports, não conformidades, fotos e auditoria do servidor e o histórico/filas deste aparelho. "
+      : "Apaga reports, não conformidades, fotos, filas e histórico deste aparelho. ") +
+    "Mantém usuários, projetos, Planta/Área, postos e preferências." +
+    (serverUrl()
+      ? " Antes de apagar, o servidor grava backup automático do banco e das fotos na pasta backups/."
+      : "") + "</p>";
+  if (state.zerarMsg) {
+    inner += '<p class="notice" role="status">' +
+      esc(state.zerarMsg) + "</p>";
+  }
+  if (state.zerarErro) {
+    inner += '<p class="error-box" role="alert">' +
+      esc(state.zerarErro) + "</p>";
+  }
+  if (!state.zerarAberto) {
+    inner += '<div class="row" style="margin-top:.6rem">' +
+      '<button type="button" class="btn btn-sm btn-danger" ' +
+      'data-action="zerar-abrir">Zerar histórico e análise</button></div>';
+  } else {
+    inner += '<div class="error-box" role="alert"><strong>Confirmação forte:</strong> ' +
+      "isso apaga o histórico e a análise" +
+      (serverUrl() ? " do servidor e deste aparelho" : " deste aparelho") +
+      " e não tem desfazer na tela" +
+      (serverUrl() ? " (só restaurando o backup automático)" : "") +
+      '. Para confirmar, digite <strong>ZERAR</strong> abaixo.</div>' +
+      '<div style="display:grid;gap:.6rem;margin-top:.7rem">' +
+      '<div><label class="label" for="zerar-confirmacao">' +
+      'Digite ZERAR para confirmar</label>' +
+      '<input class="input" id="zerar-confirmacao" autocomplete="off" ' +
+      'placeholder="ZERAR" value="' + esc(state.zerarTexto) + '" /></div></div>' +
+      '<div class="row" style="gap:.5rem;flex-wrap:wrap;margin-top:.7rem">' +
+      '<button type="button" class="btn btn-sm btn-danger-solid" ' +
+      (state.zerarBusy ||
+        String(state.zerarTexto || "").trim() !== "ZERAR"
+        ? "disabled " : "") +
+      'data-action="zerar-confirmar">' +
+      (state.zerarBusy ? "Zerando…" :
+        "Confirmar: zerar histórico e análise") + "</button>" +
+      '<button type="button" class="btn btn-sm" ' +
+      (state.zerarBusy ? "disabled " : "") +
+      'data-action="zerar-cancelar">Cancelar</button></div>';
+  }
+  return inner + "</div>";
+}
 function contaHtml() {
   if (!serverUrl()) {
     return '<p class="small-dim" style="margin:.6rem 0 0">Sem servidor ' +
       "configurado, o DPV funciona sem login, só neste aparelho. " +
-      "Com servidor, o login da equipe é obrigatório.</p>";
+      "Com servidor, o login da equipe é obrigatório.</p>" +
+      zerarHistoricoHtml();
   }
   if (!state.authUser) return "";
   var u = state.authUser;
@@ -4950,7 +5072,7 @@ function contaHtml() {
       ? '<button type="button" class="btn btn-sm" data-action="aba" data-tab="usuarios">Usuários da equipe</button>'
       : "") +
     '<button type="button" class="btn btn-sm" data-action="auth-sair">Sair</button>' +
-    "</div></div>";
+    "</div>" + zerarHistoricoHtml() + "</div>";
   return html;
 }
 /* Opções do campo único Planta/Área para seletores. */
@@ -5312,7 +5434,10 @@ function usuariosHtml() {
   }
   return sectionHtml("§", "Usuários da equipe", "var(--accent)",
     "Somente o administrador cria, desativa, muda classificação, redefine senha e vincula Planta/Área.",
-    "", inner + lista) + plantasAreasHtml("usuarios-pa-");
+    "", inner + lista) + plantasAreasHtml("usuarios-pa-") +
+    sectionHtml("§", "Histórico e análise", "var(--accent)",
+      "Somente o administrador zera, com confirmação forte e backup automático no servidor.",
+      "", zerarHistoricoHtml());
 }
 
 
@@ -10018,6 +10143,19 @@ document.addEventListener("click", function (event) {
         " vinculado ao histórico do turno. O lançamento anterior não foi apagado; selecione “Tubo retrabalhado” se ele já voltou do retrabalho.");
       autosaveDraft();
     }
+  } else if (action === "zerar-abrir") {
+    state.zerarAberto = true;
+    state.zerarTexto = "";
+    state.zerarErro = "";
+    state.zerarMsg = "";
+    render();
+  } else if (action === "zerar-cancelar") {
+    state.zerarAberto = false;
+    state.zerarTexto = "";
+    state.zerarErro = "";
+    render();
+  } else if (action === "zerar-confirmar") {
+    zerarHistorico();
   } else if (action === "usuario-criar") {
     criarUsuario();
   } else if (action === "usuarios-recarregar") {
@@ -10660,6 +10798,17 @@ document.addEventListener("input", function (event) {
     "usuario-confirmar": ["usuarioForm", "confirmar"],
     "redefinir-senha": ["redefinirForm", "senha"],
     "redefinir-confirmar": ["redefinirForm", "confirmar"] };
+  if (el.id === "zerar-confirmacao") {
+    state.zerarTexto = el.value;
+    render();
+    var campoZerar = document.getElementById("zerar-confirmacao");
+    if (campoZerar) {
+      campoZerar.focus();
+      campoZerar.setSelectionRange(campoZerar.value.length,
+        campoZerar.value.length);
+    }
+    return;
+  }
   if (authCampos[el.id]) {
     state[authCampos[el.id][0]][authCampos[el.id][1]] = el.value;
     return;
