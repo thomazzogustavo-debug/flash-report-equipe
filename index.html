@@ -2864,7 +2864,18 @@ var state = {
   /* E-mail consolidado: painel único na tela Montar Report, junto da
      prévia do e-mail. Junta report atual, histórico deste aparelho e
      reports do servidor do mesmo dia/turno, sem duplicar o mesmo. */
-  consolidado: novoConsolidadoState()
+  consolidado: novoConsolidadoState(),
+  /* Login da equipe: só quando há servidor configurado. Sem servidor
+     (GitHub/arquivo), continua sem conta, só neste aparelho. */
+  authChecked: false, authUser: null, precisaPrimeiroAcesso: false,
+  authBusy: false, authErro: "", authMsg: "",
+  authForm: { nome: "Gustavo Thomazzo", usuario: "gustavo", senha: "",
+    confirmar: "" },
+  senhaForm: { atual: "", nova: "", confirmar: "" },
+  usuarios: null, usuariosBusy: false, usuariosMsg: "",
+  usuarioForm: { nome: "", usuario: "", papel: "verificador",
+    senha: "", confirmar: "" },
+  redefinirId: null, redefinirForm: { senha: "", confirmar: "" }
 };
 function expandedForTubos(tubos) {
   var set = new Set();
@@ -2905,7 +2916,11 @@ function autosaveDraft() {
   }, 400);
 }
 function savePrefs() {
-  prefs.senderName = state.draft.senderName;
+  /* Com login no servidor, o nome vem do cadastro e não sobrescreve
+     o nome manual lembrado para o modo sem servidor (GitHub). */
+  if (!(serverUrl() && state.authUser)) {
+    prefs.senderName = state.draft.senderName;
+  }
   prefs.senderRole = state.draft.senderRole;
   prefs.shiftLetter = state.draft.shiftLetter;
   prefs.startTime = state.draft.startTime;
@@ -2945,6 +2960,15 @@ function setServerQueue(q) { lsSet(LS_QUEUE, q); }
 function clientIdFor(d) { return "html-" + d.id; }
 function reportToServer(d, status) {
   var posto = normalizarPosto(d.posto);
+  var nomeVerificador = d.senderName;
+  if (serverUrl() && state.authUser && !authEhGestor() &&
+      d.serverId == null && !d.serverSavedAt) {
+    if (state.authUser.role === "verificador") {
+      nomeVerificador = nomeCadastro();
+    } else if (authEhAdmin() && !String(nomeVerificador || "").trim()) {
+      nomeVerificador = nomeCadastro();
+    }
+  }
   var tubos = completedTubos(d).filter(tuboRelevante).map(function (tubo) {
     return {
       numero: tubo.numero,
@@ -2965,7 +2989,7 @@ function reportToServer(d, status) {
   });
   return {
     report: {
-      reportDate: d.reportDate, senderName: d.senderName,
+      reportDate: d.reportDate, senderName: nomeVerificador,
       shiftLetter: d.shiftLetter, startTime: d.startTime, endTime: d.endTime,
       senderRole: d.senderRole, projeto: d.projeto || "",
       cliente: d.cliente || "", dimensoesNominais: d.dimensoesNominais || "",
@@ -2997,21 +3021,27 @@ function queueForServer(payload) {
     return item.client_id !== payload.report.client_id;
   });
   q.push({ client_id: payload.report.client_id,
-    queuedAt: new Date().toISOString(), payload: payload });
+    queuedAt: new Date().toISOString(), payload: payload,
+    auth_username: state.authUser ? state.authUser.username : "",
+    auth_nome: nomeCadastro() });
   setServerQueue(q);
   return q.length;
 }
 function fetchWithTimeout(url, options, ms) {
   options = options || {};
+  /* Cookie de sessão do DPV (login da equipe no servidor). */
+  if (!options.credentials) options.credentials = "include";
   if (typeof AbortController === "function") {
     var controller = new AbortController();
     options.signal = controller.signal;
     var timer = setTimeout(function () { controller.abort(); }, ms || 8000);
     return fetch(url, options).then(function (r) {
-      clearTimeout(timer); return r;
+      clearTimeout(timer); authTratar401(url, r); return r;
     }, function (e) { clearTimeout(timer); throw e; });
   }
-  return fetch(url, options);
+  return fetch(url, options).then(function (r) {
+    authTratar401(url, r); return r;
+  });
 }
 function postToServer(payload) {
   return fetchWithTimeout(serverUrl() + "/reports", {
@@ -3027,15 +3057,19 @@ function postToServer(payload) {
     });
   });
 }
-function markServerSaved(clientId, serverId, savedAt) {
+function markServerSaved(clientId, serverId, savedAt, verificador) {
   var localId = Number(String(clientId).replace(/^html-/, ""));
   historyReports.forEach(function (r) {
-    if (r.id === localId) { r.serverId = serverId; r.serverSavedAt = savedAt; }
+    if (r.id === localId) {
+      r.serverId = serverId; r.serverSavedAt = savedAt;
+      if (verificador) r.senderName = verificador;
+    }
   });
   lsSet(LS_HISTORY, historyReports);
   if (state.draft && state.draft.id === localId) {
     state.draft.serverId = serverId;
     state.draft.serverSavedAt = savedAt;
+    if (verificador) state.draft.senderName = verificador;
     autosaveDraft();
   }
   setServerQueue(serverQueue().filter(function (item) {
@@ -3060,6 +3094,395 @@ function serverStatusText(d) {
   return "Ao tocar em Salvar, o report grava neste aparelho e no servidor automaticamente" +
     (queued ? " · " + queued + " report(s) aguardando reenvio neste aparelho." : ".");
 }
+
+/* ================= Login da equipe =================
+   Com servidor configurado (página servida pelo serviço ou endereço
+   em Sobre), o DPV exige login: usuários locais no banco do servidor,
+   papéis administrador/verificador/gestor. Sem servidor, nada muda:
+   sem conta, histórico só neste aparelho. */
+function authPapelLabel(papel) {
+  return papel === "administrador" ? "Administrador"
+    : papel === "gestor" ? "Gestor / consulta" : "Verificador";
+}
+function authEhGestor() {
+  return !!(state.authUser && state.authUser.role === "gestor");
+}
+function authEhAdmin() {
+  return !!(state.authUser && state.authUser.role === "administrador");
+}
+function nomeCadastro() {
+  if (!state.authUser) return "";
+  return String(state.authUser.nome ||
+    state.authUser.display_name || "").trim();
+}
+function nomeVerificadorTravado() {
+  /* Verificador logado assina com o nome completo do cadastro.
+     Administrador pode ajustar; gestor nem monta report. */
+  return !!(serverUrl() && state.authUser &&
+    state.authUser.role === "verificador");
+}
+function aplicarNomeCadastro(forcarNovo) {
+  var nome = nomeCadastro();
+  if (!serverUrl() || !nome || authEhGestor() || state.isExample) {
+    return false;
+  }
+  var d = state.draft;
+  if (!d) return false;
+  /* Report já salvo no servidor preserva a identidade antiga; só o
+     administrador ajusta esse nome na tela/servidor. Report novo ou
+     ainda não salvo no servidor recebe o nome de quem entrou — na
+     troca de usuário, o nome troca junto. */
+  if (!forcarNovo && (d.serverId != null || d.serverSavedAt)) {
+    return false;
+  }
+  if (d.senderName !== nome) {
+    d.senderName = nome;
+    autosaveDraft();
+  }
+  return true;
+}
+function aplicarNomeCadastroNc(nc, forcarNova) {
+  var nome = nomeCadastro();
+  if (!serverUrl() || !nome || authEhGestor() || !nc) return false;
+  var jaSalvaLocal = localNcs.some(function (item) {
+    return item.client_id === nc.client_id;
+  });
+  if (state.authUser.role === "verificador") {
+    if (!forcarNova && (nc.id != null || jaSalvaLocal)) return false;
+    nc.verificador = nome;
+    return true;
+  }
+  if (authEhAdmin() && !String(nc.verificador || "").trim()) {
+    nc.verificador = nome;
+    return true;
+  }
+  return false;
+}
+function authTratar401(url, response) {
+  if (!response || response.status !== 401 || !serverUrl()) return;
+  if (String(url).indexOf("/auth/") >= 0) return;
+  if (state.authUser) {
+    state.authUser = null;
+    state.authChecked = true;
+    state.authErro = "Sua sessão expirou ou foi encerrada. " +
+      "Entre de novo para continuar; o que está neste aparelho não se perdeu.";
+    render();
+  }
+}
+function authJson(url, options) {
+  return fetchWithTimeout(url, options, 15000).then(function (r) {
+    return r.json().catch(function () { return {}; }).then(function (data) {
+      if (!r.ok || !data.ok) {
+        throw new Error(data.erro || ("O servidor respondeu com erro " + r.status + "."));
+      }
+      return data;
+    });
+  });
+}
+function authPost(caminho, corpo) {
+  return authJson(serverUrl() + caminho, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(corpo || {})
+  });
+}
+function authDepoisLogin(usuario, mensagem) {
+  state.authUser = usuario;
+  state.precisaPrimeiroAcesso = false;
+  state.authChecked = true;
+  state.authBusy = false;
+  state.authErro = "";
+  state.authForm.senha = ""; state.authForm.confirmar = "";
+  aplicarNomeCadastro(false);
+  if (state.nc) {
+    aplicarNomeCadastroNc(state.nc, false);
+    persistNcDraft(true);
+  }
+  state.tab = authEhGestor() ? "consulta" : "novo";
+  setNotice(mensagem || ("Bem-vindo, " + usuario.nome + " (" +
+    authPapelLabel(usuario.role) + ")."));
+  carregarConsolidadoServidor(false);
+  syncProjects(true);
+  if (serverQueue().length > 0) flushServerQueue(true);
+  if (ncQueue().length > 0) flushNcQueue(true);
+  if (authEhGestor()) buscarConsulta();
+}
+function verificarAuth() {
+  if (!serverUrl()) { state.authChecked = true; return Promise.resolve(false); }
+  return authJson(serverUrl() + "/auth/status", {})
+    .then(function (data) {
+      state.authChecked = true;
+      state.precisaPrimeiroAcesso = !!data.precisa_primeiro_acesso;
+      state.authUser = data.usuario || null;
+      if (state.authUser && authEhGestor()) state.tab = "consulta";
+      aplicarNomeCadastro(false);
+      if (state.nc) {
+        aplicarNomeCadastroNc(state.nc, false);
+        persistNcDraft(true);
+      }
+      render();
+      if (state.authUser) {
+        carregarConsolidadoServidor(false);
+        syncProjects(true);
+        if (serverQueue().length > 0) flushServerQueue(true);
+        if (ncQueue().length > 0) flushNcQueue(true);
+        if (authEhGestor()) buscarConsulta();
+      }
+      return !!state.authUser;
+    })
+    .catch(function () {
+      state.authChecked = true;
+      state.authErro = "Não consegui falar com o servidor para " +
+        "conferir o login. Confira se o serviço está no ar e recarregue.";
+      render();
+      return false;
+    });
+}
+function authEntrar(primeiro) {
+  var f = state.authForm;
+  state.authBusy = true; state.authErro = ""; render();
+  var corpo = primeiro
+    ? { nome: f.nome, usuario: f.usuario, senha: f.senha,
+        confirmar_senha: f.confirmar }
+    : { usuario: f.usuario, senha: f.senha };
+  authPost(primeiro ? "/auth/primeiro-acesso" : "/auth/login", corpo)
+    .then(function (data) { authDepoisLogin(data.usuario, data.mensagem); })
+    .catch(function (erro) {
+      state.authBusy = false;
+      state.authErro = erro.message;
+      render();
+    });
+}
+function authSair() {
+  authPost("/auth/logout", {}).catch(function () { return {}; })
+    .then(function () {
+      state.authUser = null;
+      state.usuarios = null;
+      state.authErro = "";
+      state.authMsg = "Sessão encerrada.";
+      render();
+    });
+}
+function authTrocarSenha() {
+  var f = state.senhaForm;
+  state.authBusy = true; state.authErro = ""; state.authMsg = ""; render();
+  authPost("/auth/trocar-senha", { senha_atual: f.atual,
+    nova_senha: f.nova, confirmar_senha: f.confirmar })
+    .then(function (data) {
+      state.authBusy = false;
+      state.senhaForm = { atual: "", nova: "", confirmar: "" };
+      state.authMsg = data.mensagem;
+      render();
+    })
+    .catch(function (erro) {
+      state.authBusy = false; state.authErro = erro.message; render();
+    });
+}
+function carregarUsuarios() {
+  if (!authEhAdmin()) return;
+  state.usuariosBusy = true; render();
+  authJson(serverUrl() + "/auth/usuarios", {})
+    .then(function (data) {
+      state.usuarios = data.usuarios || [];
+      state.usuariosBusy = false; render();
+    })
+    .catch(function (erro) {
+      state.usuariosBusy = false; state.usuariosMsg = erro.message; render();
+    });
+}
+function criarUsuario() {
+  var f = state.usuarioForm;
+  state.usuariosBusy = true; state.usuariosMsg = ""; render();
+  authPost("/auth/usuarios", { nome: f.nome, usuario: f.usuario,
+    papel: f.papel, senha: f.senha, confirmar_senha: f.confirmar })
+    .then(function (data) {
+      state.usuarioForm = { nome: "", usuario: "", papel: "verificador",
+        senha: "", confirmar: "" };
+      state.usuariosMsg = data.mensagem;
+      state.usuariosBusy = false;
+      carregarUsuarios();
+    })
+    .catch(function (erro) {
+      state.usuariosBusy = false; state.usuariosMsg = erro.message; render();
+    });
+}
+function atualizarUsuario(id, dados) {
+  var nomeAnterior = nomeCadastro();
+  state.usuariosBusy = true; state.usuariosMsg = ""; render();
+  authPost("/auth/usuarios/" + id, dados)
+    .then(function (data) {
+      if (data.usuario && state.authUser &&
+          data.usuario.id === state.authUser.id) {
+        state.authUser = data.usuario;
+        /* Nome completo corrigido no cadastro passa a assinar o
+           report novo; ajuste manual do admin não é apagado. */
+        if (!state.draft.senderName.trim() ||
+            state.draft.senderName === nomeAnterior) {
+          aplicarNomeCadastro(false);
+        }
+        if (state.nc && (!String(state.nc.verificador || "").trim() ||
+            state.nc.verificador === nomeAnterior)) {
+          state.nc.verificador = nomeCadastro();
+          persistNcDraft(true);
+        }
+      }
+      state.usuariosMsg = data.mensagem;
+      state.usuariosBusy = false;
+      carregarUsuarios();
+    })
+    .catch(function (erro) {
+      state.usuariosBusy = false; state.usuariosMsg = erro.message; render();
+    });
+}
+function redefinirSenhaUsuario(id) {
+  var f = state.redefinirForm;
+  state.usuariosBusy = true; state.usuariosMsg = ""; render();
+  authPost("/auth/usuarios/" + id + "/redefinir-senha",
+    { nova_senha: f.senha, confirmar_senha: f.confirmar })
+    .then(function (data) {
+      state.redefinirId = null;
+      state.redefinirForm = { senha: "", confirmar: "" };
+      state.usuariosMsg = data.mensagem;
+      state.usuariosBusy = false; render();
+    })
+    .catch(function (erro) {
+      state.usuariosBusy = false; state.usuariosMsg = erro.message; render();
+    });
+}
+function campoAuth(id, rotulo, tipo, valor, autocomplete) {
+  return '<div><label class="label" for="' + id + '">' + rotulo + '</label>' +
+    '<input class="input" id="' + id + '" type="' + tipo +
+    '" autocomplete="' + autocomplete + '" value="' + esc(valor) + '" /></div>';
+}
+function loginHtml() {
+  var primeiro = state.precisaPrimeiroAcesso;
+  var f = state.authForm;
+  var inner = '<p class="eyebrow">DPV — Digitalização do Processo de Verificação</p>' +
+    '<h1 class="title">' + (primeiro ? "Primeiro acesso" : "Entrar no DPV") + "</h1>" +
+    '<p class="subline">' + (primeiro
+      ? "Crie o administrador Gustavo com a senha que você definir agora. Não existe senha padrão; guarde essa senha."
+      : "Entre com seu usuário da equipe para montar reports, registrar não conformidades e consultar a análise.") +
+    "</p>";
+  if (state.authMsg) inner += '<p class="notice" role="status">' + esc(state.authMsg) + "</p>";
+  if (state.authErro) inner += '<p class="notice" role="alert">' + esc(state.authErro) + "</p>";
+  inner += '<section class="card"><div style="display:grid;gap:.7rem">';
+  if (primeiro) inner += campoAuth("auth-nome", "Nome completo", "text", f.nome, "name");
+  inner += campoAuth("auth-usuario", "Usuário", "text", f.usuario, "username");
+  inner += campoAuth("auth-senha", primeiro ? "Senha que você vai usar" : "Senha",
+    "password", f.senha, primeiro ? "new-password" : "current-password");
+  if (primeiro) {
+    inner += campoAuth("auth-confirmar", "Confirmar senha", "password",
+      f.confirmar, "new-password");
+  }
+  inner += '</div><div class="row" style="margin-top:1rem">' +
+    '<button type="button" class="btn btn-primary" ' +
+    (state.authBusy ? "disabled " : "") + 'data-action="' +
+    (primeiro ? "auth-primeiro" : "auth-login") + '">' +
+    (state.authBusy ? "Aguarde…" : primeiro ? "Criar administrador e entrar" : "Entrar") +
+    "</button></div>" +
+    '<p class="small-dim" style="margin:.8rem 0 0">Esqueceu a senha? ' +
+    "Peça ao administrador para redefinir em Usuários. A sessão dura 12 horas.</p>" +
+    "</section>";
+  return '<main class="wrap" style="max-width:34rem">' + inner + "</main>";
+}
+function contaHtml() {
+  if (!serverUrl()) {
+    return '<p class="small-dim" style="margin:.6rem 0 0">Sem servidor ' +
+      "configurado, o DPV funciona sem login, só neste aparelho. " +
+      "Com servidor, o login da equipe é obrigatório.</p>";
+  }
+  if (!state.authUser) return "";
+  var u = state.authUser;
+  var html = '<div style="margin-top:.9rem;border-top:1px solid var(--border);padding-top:.9rem">' +
+    '<p style="margin:0;font-weight:600">Sua conta</p>' +
+    '<p style="margin:.4rem 0 0">' + esc(u.nome) + " (" + esc(u.username) +
+    ") · " + esc(authPapelLabel(u.role)) + "</p>";
+  if (state.authMsg) html += '<p class="small-dim">' + esc(state.authMsg) + "</p>";
+  if (state.authErro) html += '<p class="small-dim">' + esc(state.authErro) + "</p>";
+  html += '<div style="display:grid;gap:.6rem;margin-top:.7rem">' +
+    campoAuth("senha-atual", "Senha atual", "password", state.senhaForm.atual, "current-password") +
+    campoAuth("senha-nova", "Nova senha", "password", state.senhaForm.nova, "new-password") +
+    campoAuth("senha-confirmar", "Confirmar nova senha", "password", state.senhaForm.confirmar, "new-password") +
+    '</div><div class="row" style="gap:.5rem;flex-wrap:wrap;margin-top:.7rem">' +
+    '<button type="button" class="btn btn-sm btn-primary" data-action="auth-trocar-senha">Trocar senha</button>' +
+    (authEhAdmin()
+      ? '<button type="button" class="btn btn-sm" data-action="aba" data-tab="usuarios">Usuários da equipe</button>'
+      : "") +
+    '<button type="button" class="btn btn-sm" data-action="auth-sair">Sair</button>' +
+    "</div></div>";
+  return html;
+}
+function usuariosHtml() {
+  var f = state.usuarioForm;
+  var inner = '<div style="display:grid;gap:.6rem">' +
+    campoAuth("usuario-nome", "Nome completo", "text", f.nome, "name") +
+    campoAuth("usuario-login", "Usuário", "text", f.usuario, "off") +
+    '<div><label class="label" for="usuario-papel">Papel</label>' +
+    '<select class="input" id="usuario-papel">' +
+    ["verificador", "gestor", "administrador"].map(function (papel) {
+      return '<option value="' + papel + '"' +
+        (f.papel === papel ? " selected" : "") + ">" +
+        authPapelLabel(papel) + "</option>";
+    }).join("") + "</select></div>" +
+    campoAuth("usuario-senha", "Senha inicial", "password", f.senha, "new-password") +
+    campoAuth("usuario-confirmar", "Confirmar senha inicial", "password", f.confirmar, "new-password") +
+    '</div><div class="row" style="margin-top:.8rem">' +
+    '<button type="button" class="btn btn-primary" ' +
+    (state.usuariosBusy ? "disabled " : "") +
+    'data-action="usuario-criar">Criar usuário</button>' +
+    '<button type="button" class="btn" data-action="usuarios-recarregar">Recarregar lista</button></div>' +
+    '<p class="small-dim">O nome completo cadastrado preenche sozinho o ' +
+    "Nome do verificador ao entrar. Verificador monta e salva report/NC " +
+    "e consulta a equipe. Gestor/consulta somente visualiza e baixa " +
+    "PDF/CSV. Administrador também gerencia usuários e pode corrigir " +
+    "o nome completo de cada cadastro.</p>";
+  if (state.usuariosMsg) inner += '<p class="notice" role="status">' + esc(state.usuariosMsg) + "</p>";
+  var lista = "";
+  if (state.usuarios === null) {
+    lista = '<p class="small-dim">Carregando usuários…</p>';
+  } else {
+    lista = state.usuarios.map(function (u) {
+      var botoes = "";
+      if (u.id !== state.authUser.id) {
+        botoes += '<button type="button" class="btn btn-sm" data-action="usuario-ativo" data-id="' +
+          u.id + '" data-value="' + (u.ativo ? "0" : "1") + '">' +
+          (u.ativo ? "Desativar" : "Reativar") + "</button>";
+      }
+      botoes += '<button type="button" class="btn btn-sm" data-action="usuario-nome-salvar" data-id="' +
+        u.id + '">Salvar nome completo</button>';
+      botoes += '<button type="button" class="btn btn-sm" data-action="usuario-redefinir-abrir" data-id="' +
+        u.id + '">Redefinir senha</button>';
+      var papelSelect = '<select class="input" id="usuario-papel-' + u.id + '" data-usuario-papel="' + u.id + '"' +
+        (u.id === state.authUser.id ? " disabled" : "") + ">" +
+        ["administrador", "verificador", "gestor"].map(function (papel) {
+          return '<option value="' + papel + '"' +
+            (u.role === papel ? " selected" : "") + ">" +
+            authPapelLabel(papel) + "</option>";
+        }).join("") + "</select>";
+      var redefinir = state.redefinirId === u.id
+        ? '<div style="display:grid;gap:.6rem;margin-top:.7rem">' +
+          campoAuth("redefinir-senha", "Nova senha", "password", state.redefinirForm.senha, "new-password") +
+          campoAuth("redefinir-confirmar", "Confirmar nova senha", "password", state.redefinirForm.confirmar, "new-password") +
+          '<div class="row"><button type="button" class="btn btn-sm btn-primary" data-action="usuario-redefinir" data-id="' +
+          u.id + '">Salvar nova senha</button></div></div>'
+        : "";
+      return '<article class="card" style="margin-top:.7rem"><strong>' + esc(u.nome) +
+        "</strong> (" + esc(u.username) + ") · " + esc(authPapelLabel(u.role)) +
+        (u.ativo ? "" : " · desativado") +
+        '<div style="margin-top:.6rem"><label class="label" for="usuario-nome-' +
+        u.id + '">Nome completo</label>' +
+        '<input class="input" id="usuario-nome-' + u.id +
+        '" autocomplete="name" value="' + esc(u.nome) + '" /></div>' +
+        '<div style="margin-top:.6rem"><label class="label" for="usuario-papel-' +
+        u.id + '">Papel</label>' + papelSelect + "</div>" +
+        '<div class="row" style="gap:.5rem;flex-wrap:wrap;margin-top:.7rem">' +
+        botoes + "</div>" + redefinir + "</article>";
+    }).join("");
+  }
+  return sectionHtml("§", "Usuários da equipe", "var(--accent)",
+    "Somente o administrador cria, desativa, muda papel e redefine senha.",
+    "", inner + lista);
+}
+
 
 /* ================= Projetos (aba Projetos) =================
    Só três campos: Projeto, Cliente e Dimensões Nominais. Sem servidor,
@@ -3415,7 +3838,9 @@ function queueNc(payload) {
     return item.client_id !== payload.nc.client_id;
   });
   q.push({ client_id: payload.nc.client_id,
-    queuedAt: new Date().toISOString(), payload: payload });
+    queuedAt: new Date().toISOString(), payload: payload,
+    auth_username: state.authUser ? state.authUser.username : "",
+    auth_nome: nomeCadastro() });
   setNcQueue(q);
   return q.length;
 }
@@ -3502,6 +3927,7 @@ function ncVinculada(d, kind, tuboIndex, itemNome) {
 }
 function abrirNc(nc, volta) {
   state.nc = normalizeNc(clone(nc));
+  aplicarNomeCadastroNc(state.nc, false);
   state.ncVolta = volta || "novo";
   state.ncMsg = ""; state.ncErro = "";
   state.ncPhotoBusy = ""; state.ncPhotoError = "";
@@ -3591,6 +4017,7 @@ function abrirNcDeItem(kind, tuboIndex, itemIndex) {
 }
 function ncParaSalvar(nc) {
   var copia = normalizeNc(clone(nc));
+  aplicarNomeCadastroNc(copia, false);
   ensureNcNumero(copia);
   copia.tubos = ncTubosIncluidos(copia).map(function (t) {
     return { numero: String(t.numero || "").trim(),
@@ -3640,11 +4067,15 @@ function aplicarRespostaServidorNc(clientId, doServidor) {
   if (local) {
     if (doServidor.id != null) local.id = doServidor.id;
     if (doServidor.numero) local.numero = doServidor.numero;
+    if (doServidor.verificador) local.verificador = doServidor.verificador;
     upsertLocalNc(local);
   }
   if (state.nc && state.nc.client_id === clientId) {
     if (doServidor.id != null) state.nc.id = doServidor.id;
     if (doServidor.numero) state.nc.numero = doServidor.numero;
+    if (doServidor.verificador) {
+      state.nc.verificador = doServidor.verificador;
+    }
   }
   setNcQueue(ncQueue().filter(function (item) {
     return item.client_id !== clientId;
@@ -3706,7 +4137,10 @@ function salvarNc() {
 var ncQueueBusy = false;
 function flushNcQueue(silent) {
   if (ncQueueBusy || !serverUrl()) return Promise.resolve(false);
-  var queue = ncQueue();
+  var queue = ncQueue().filter(function (item) {
+    return !item.auth_username || (state.authUser &&
+      item.auth_username === state.authUser.username);
+  });
   if (queue.length === 0) return Promise.resolve(true);
   ncQueueBusy = true;
   var sent = 0;
@@ -3957,7 +4391,17 @@ function ncHtml() {
     ncCampo("nc-turno", "Turno",
       ncInput("nc-turno", "turno", nc.turno, 'placeholder="Ex.: A"')) +
     ncCampo("nc-verificador", "Verificador",
-      ncInput("nc-verificador", "verificador", nc.verificador)) + "</div>";
+      ncInput("nc-verificador", "verificador", nc.verificador,
+        nomeVerificadorTravado()
+          ? 'readonly aria-readonly="true" title="Preenchido automaticamente pelo seu cadastro"'
+          : "") +
+      (serverUrl() && state.authUser
+        ? '<p class="small-dim" style="margin:.35rem 0 0">' +
+          (nomeVerificadorTravado()
+            ? "Preenchido automaticamente pelo seu cadastro."
+            : "Preenchido pelo cadastro; administrador pode ajustar.") +
+          "</p>"
+        : "")) + "</div>";
   html += '<div class="grid2" style="margin-top:.6rem">' +
     ncCampo("nc-inicio", "Início do turno",
       '<input class="input" id="nc-inicio" type="time" data-nc-field="inicio" value="' +
@@ -5945,7 +6389,19 @@ function montarHtml(d) {
       '<p style="margin:0;font-weight:500">' + esc(DEFAULT_RECIPIENTS.replace(/; /g, " · ")) + "</p></div>" +
       '<div class="grid2" style="margin-top:.75rem">' +
       '<div><label class="label" for="nome">Nome do verificador</label>' +
-      '<input class="input" id="nome" data-bind="senderName" placeholder="Seu nome, como assina o report" value="' + esc(d.senderName) + '" /></div>' +
+      '<input class="input" id="nome" data-bind="senderName" ' +
+      (nomeVerificadorTravado()
+        ? 'readonly aria-readonly="true" title="Preenchido automaticamente pelo seu cadastro" '
+        : "") +
+      'placeholder="Seu nome, como assina o report" value="' +
+      esc(d.senderName) + '" />' +
+      (serverUrl() && state.authUser
+        ? '<p class="small-dim" style="margin:.35rem 0 0">' +
+          (nomeVerificadorTravado()
+            ? "Preenchido automaticamente pelo seu cadastro."
+            : "Preenchido pelo cadastro; administrador pode ajustar.") +
+          "</p>"
+        : "") + "</div>" +
       '<div><label class="label" for="setor">Setor</label>' +
       '<input class="input" id="setor" data-bind="senderRole" value="' + esc(d.senderRole) + '" /></div></div>' +
       projetoReportHtml(d) + "</div>";
@@ -6336,6 +6792,17 @@ function historicoHtml() {
   return html + "</div>";
 }
 function render() {
+  if (serverUrl() && state.authChecked && !state.authUser) {
+    document.getElementById("app").innerHTML = loginHtml();
+    document.getElementById("action-bar-root").innerHTML = "";
+    document.getElementById("pdf-panel-root").innerHTML = "";
+    return;
+  }
+  if (serverUrl() && !state.authChecked) {
+    document.getElementById("app").innerHTML =
+      '<main class="wrap"><p class="notice">Conferindo login no servidor…</p></main>';
+    return;
+  }
   var d = state.draft;
   var scrollY = window.scrollY;
   var title = d.shiftLetter
@@ -6351,29 +6818,45 @@ function render() {
     " o PDF para enviar pelo seu e-mail corporativo.</p></div>" +
     '<button type="button" class="btn" data-action="novo-report">' + icon("filePlus", 18) + " " +
     (state.confirmNew ? "Confirmar novo report?" : "Novo report") + "</button></div>";
-  html += '<div class="tabs" role="tablist" aria-label="Flash report">' +
-    '<button type="button" class="tab" role="tab" aria-selected="' + (state.tab === "novo") +
-    '" data-action="aba" data-tab="novo">' + icon("clipboard", 18) + " Montar Report</button>" +
-    '<button type="button" class="tab" role="tab" aria-selected="' + (state.tab === "historico") +
-    '" data-action="aba" data-tab="historico">' + icon("history", 18) +
-    ' Histórico <span style="font-variant-numeric:tabular-nums">(' + historyReports.length + ")</span></button>" +
-    '<button type="button" class="tab" role="tab" aria-selected="' + (state.tab === "consulta") +
-    '" data-action="aba" data-tab="consulta">' + icon("search", 18) + " Consulta e Análise</button>" +
-    '<button type="button" class="tab" role="tab" aria-selected="' + (state.tab === "projeto") +
-    '" data-action="aba" data-tab="projeto">' + icon("clipboard", 18) + " Projetos</button></div>";
+  if (authEhGestor()) {
+    html += '<div class="tabs" role="tablist" aria-label="Flash report">' +
+      '<button type="button" class="tab" role="tab" aria-selected="true" ' +
+      'data-action="aba" data-tab="consulta">' + icon("search", 18) +
+      " Consulta e Análise</button></div>" +
+      '<p class="small-dim">' + esc(state.authUser.nome) + " · " +
+      "Gestor / consulta: somente visualizar e baixar PDF/CSV.</p>";
+  } else {
+    html += '<div class="tabs" role="tablist" aria-label="Flash report">' +
+      '<button type="button" class="tab" role="tab" aria-selected="' + (state.tab === "novo") +
+      '" data-action="aba" data-tab="novo">' + icon("clipboard", 18) + " Montar Report</button>" +
+      '<button type="button" class="tab" role="tab" aria-selected="' + (state.tab === "historico") +
+      '" data-action="aba" data-tab="historico">' + icon("history", 18) +
+      ' Histórico <span style="font-variant-numeric:tabular-nums">(' + historyReports.length + ")</span></button>" +
+      '<button type="button" class="tab" role="tab" aria-selected="' + (state.tab === "consulta") +
+      '" data-action="aba" data-tab="consulta">' + icon("search", 18) + " Consulta e Análise</button>" +
+      '<button type="button" class="tab" role="tab" aria-selected="' + (state.tab === "projeto") +
+      '" data-action="aba" data-tab="projeto">' + icon("clipboard", 18) + " Projetos</button></div>";
+    if (state.authUser) {
+      html += '<p class="small-dim">' + esc(state.authUser.nome) + " · " +
+        esc(authPapelLabel(state.authUser.role)) +
+        ' <button type="button" class="link-btn" data-action="auth-sair">Sair</button></p>';
+    }
+  }
   if (state.notice) html += '<p class="notice" role="status">' + esc(state.notice) + "</p>";
-  html += state.tab === "historico" ? historicoHtml()
+  html += authEhGestor() ? consultaHtml()
+    : state.tab === "historico" ? historicoHtml()
     : state.tab === "consulta" ? consultaHtml()
     : state.tab === "projeto" ? projetoHtml()
+    : state.tab === "usuarios" && authEhAdmin() ? usuariosHtml()
     : state.tab === "nc" ? ncHtml() : montarHtml(d);
   html += '<footer class="credit"><div class="credit-row">' +
     '<p class="credit-text">DPV — Digitalização do Processo de Verificação — criado e desenvolvido por <strong>Gustavo Thomazzo</strong>, Verificação e Controle</p>' +
     '<details class="sobre"><summary>' + icon("help", 16) + " Sobre " + icon("chevDown", 15) + "</summary>" +
     '<div class="sobre-box"><p class="eyebrow" style="font-size:1.05rem">Sobre o DPV</p>' +
     '<p style="margin:.4rem 0 0">Sistema criado e desenvolvido por Gustavo Thomazzo na Verificação e Controle para digitalizar o processo de verificação da equipe — flash report por posto, não conformidades e análise. Foi testada em uso real nos turnos dele.</p>' +
-    '<p style="margin:.6rem 0 0">Esta é a versão sem conta: funciona direto no navegador do celular ou do computador, sem login. Cada verificador monta o report, copia o texto do e-mail, gera o PDF e envia pelo próprio e-mail corporativo para Felipe Cunha, Raul Wolf Rego e Carlos Henrique Monteiro. O histórico fica salvo no aparelho de quem usa; com o servidor da qualidade configurado abaixo, o report também é gravado no banco da equipe. O registro no UIM continua sendo feito à parte, no sistema da fábrica.</p>' +
+    '<p style="margin:.6rem 0 0">Sem servidor configurado, funciona sem conta, direto no navegador. Com o servidor da qualidade, o login da equipe é obrigatório e cada pessoa entra com seu usuário. Cada verificador monta o report, copia o texto do e-mail, gera o PDF e envia pelo próprio e-mail corporativo para Felipe Cunha, Raul Wolf Rego e Carlos Henrique Monteiro. O histórico fica salvo no aparelho de quem usa; com o servidor da qualidade configurado abaixo, o report também é gravado no banco da equipe. O registro no UIM continua sendo feito à parte, no sistema da fábrica.</p>' +
     '<p style="margin:.6rem 0 0">Sem IA e sem chamadas externas: as sugestões das anotações são regras locais nesta página, e os dados ficam neste aparelho ou no servidor da qualidade.</p>' +
-    serverConfigHtml() +
+    serverConfigHtml() + contaHtml() +
     "</div></details></div></footer></main>";
   document.getElementById("app").innerHTML = html;
   renderActionBar();
@@ -6382,7 +6865,7 @@ function render() {
 }
 function renderActionBar() {
   var root = document.getElementById("action-bar-root");
-  if (state.tab !== "novo") { root.innerHTML = ""; return; }
+  if (state.tab !== "novo" || authEhGestor()) { root.innerHTML = ""; return; }
   root.innerHTML = '<div class="action-bar"><div class="palette-line" aria-hidden="true"></div>' +
     '<div class="action-grid">' +
     '<button type="button" class="action-btn action-copy" aria-label="Copiar e-mail" data-action="copiar-email">' +
@@ -6508,6 +6991,7 @@ function confirmPostoChange() {
 }
 function startBlank() {
   state.draft = blankDraft(prefs);
+  aplicarNomeCadastro(true);
   consolidadoResetar();
   state.isExample = false;
   state.descricaoError = "";
@@ -6525,7 +7009,10 @@ function startBlank() {
   lsSet(LS_PREFS, prefs);
   state.tab = "novo";
   state.notice = "Formulário limpo no posto " + normalizarPosto(state.draft.posto) +
-    " (último posto lembrado). Informe seu nome, a letra e o horário do turno em Editar, no cabeçalho.";
+    " (último posto lembrado). " +
+    (serverUrl() && state.authUser && !authEhGestor()
+      ? "Nome do verificador preenchido pelo cadastro; confira a letra e o horário do turno em Editar, no cabeçalho."
+      : "Informe seu nome, a letra e o horário do turno em Editar, no cabeçalho.");
   autosaveDraft();
   render();
   window.scrollTo(0, 0);
@@ -6625,6 +7112,7 @@ function legacyCopy(text) {
 }
 function saveLocal() {
   var d = state.draft;
+  aplicarNomeCadastro(false);
   if (state.isExample) {
     setNotice("Este é o exemplo fictício e ele não entra no histórico. Toque em “Limpar exemplo e começar” e monte o report do seu turno.");
     return null;
@@ -6678,7 +7166,8 @@ function sendPayloadToServer(payload) {
      (client_id), sem duplicar. */
   return postToServer(payload).then(function (data) {
     var savedAt = new Date().toISOString();
-    markServerSaved(payload.report.client_id, data.id, savedAt);
+    markServerSaved(payload.report.client_id, data.id, savedAt,
+      data.verificador || data.verifier || "");
     return savedAt;
   });
 }
@@ -6745,10 +7234,21 @@ function flushServerQueue(silent, done) {
     done(false);
     return;
   }
-  var queue = serverQueue();
+  var queueTotal = serverQueue();
+  var queue = queueTotal.filter(function (item) {
+    return !item.auth_username || (state.authUser &&
+      item.auth_username === state.authUser.username);
+  });
+  var aguardandoOutro = queueTotal.length - queue.length;
   if (queue.length === 0) {
-    if (!silent) { state.serverMsg = "Nenhum report aguardando reenvio."; render(); }
-    done(true);
+    if (!silent) {
+      state.serverMsg = aguardandoOutro
+        ? aguardandoOutro + " report(s) aguardando reenvio pelo " +
+          "usuário que os salvou; entre com esse usuário para reenviar."
+        : "Nenhum report aguardando reenvio.";
+      render();
+    }
+    done(aguardandoOutro === 0);
     return;
   }
   state.serverBusy = true;
@@ -6757,7 +7257,11 @@ function flushServerQueue(silent, done) {
   function next(index) {
     if (index >= queue.length) {
       state.serverBusy = false;
-      state.serverMsg = sent + " report(s) reenviado(s) e salvo(s) no servidor.";
+      state.serverMsg = sent + " report(s) reenviado(s) e salvo(s) no servidor." +
+        (aguardandoOutro
+          ? " " + aguardandoOutro + " continua(m) aguardando o usuário " +
+            "que salvou, para não trocar a identidade."
+          : "");
       if (!silent) setNotice(state.serverMsg); else render();
       done(true);
       return;
@@ -7001,13 +7505,47 @@ document.addEventListener("click", function (event) {
   var action = el.getAttribute("data-action");
   var d = state.draft;
   var index = el.hasAttribute("data-index") ? Number(el.getAttribute("data-index")) : -1;
-  if (action === "aba") {
+  if (action === "auth-login") {
+    authEntrar(false);
+  } else if (action === "auth-primeiro") {
+    authEntrar(true);
+  } else if (action === "auth-sair") {
+    authSair();
+  } else if (action === "auth-trocar-senha") {
+    authTrocarSenha();
+  } else if (action === "usuario-criar") {
+    criarUsuario();
+  } else if (action === "usuarios-recarregar") {
+    carregarUsuarios();
+  } else if (action === "usuario-nome-salvar") {
+    var usuarioIdNome = Number(el.getAttribute("data-id"));
+    var campoNome = document.getElementById("usuario-nome-" + usuarioIdNome);
+    var nomeCompleto = campoNome ? String(campoNome.value || "").trim() : "";
+    if (!nomeCompleto) {
+      state.usuariosMsg = "Informe o nome completo antes de salvar.";
+      render();
+    } else {
+      atualizarUsuario(usuarioIdNome, { nome: nomeCompleto });
+    }
+  } else if (action === "usuario-ativo") {
+    atualizarUsuario(Number(el.getAttribute("data-id")),
+      { ativo: el.getAttribute("data-value") === "1" });
+  } else if (action === "usuario-redefinir-abrir") {
+    state.redefinirId = Number(el.getAttribute("data-id"));
+    state.redefinirForm = { senha: "", confirmar: "" };
+    render();
+  } else if (action === "usuario-redefinir") {
+    redefinirSenhaUsuario(Number(el.getAttribute("data-id")));
+  } else if (action === "aba") {
     state.tab = el.getAttribute("data-tab");
     state.confirmDeleteId = null;
     render();
     window.scrollTo(0, 0);
     if (state.tab === "novo" && serverUrl()) {
       carregarConsolidadoServidor(false);
+    }
+    if (state.tab === "usuarios") {
+      carregarUsuarios();
     }
     if (state.tab === "projeto" && serverUrl()) {
       syncProjects(true).then(function () { render(); });
@@ -7472,6 +8010,18 @@ document.addEventListener("click", function (event) {
       ? "Endereço salvo neste aparelho: " + serverUrl() + ". Toque em Testar conexão para conferir."
       : "Endereço apagado: voltando a salvar só neste aparelho.";
     setNotice(state.serverMsg);
+    state.authChecked = false; state.authUser = null;
+    if (serverUrl()) {
+      verificarAuth();
+    } else {
+      state.authChecked = true;
+      if (!state.isExample && state.draft.serverId == null &&
+          !state.draft.serverSavedAt && prefs.senderName) {
+        state.draft.senderName = prefs.senderName;
+        autosaveDraft();
+      }
+      render();
+    }
   } else if (action === "fechar-pdf") {
     closePdfReady();
   } else if (action === "compartilhar-pdf") {
@@ -7507,6 +8057,7 @@ document.addEventListener("click", function (event) {
       opened.fotos = [];
     }
     state.draft = opened;
+    if (action === "duplicar-report") aplicarNomeCadastro(true);
     consolidadoResetar();
     state.confirmPostoChange = null;
     state.isExample = false;
@@ -7543,8 +8094,30 @@ document.addEventListener("click", function (event) {
 document.addEventListener("input", function (event) {
   var el = event.target;
   var d = state.draft;
+  var authCampos = { "auth-nome": ["authForm", "nome"],
+    "auth-usuario": ["authForm", "usuario"],
+    "auth-senha": ["authForm", "senha"],
+    "auth-confirmar": ["authForm", "confirmar"],
+    "senha-atual": ["senhaForm", "atual"],
+    "senha-nova": ["senhaForm", "nova"],
+    "senha-confirmar": ["senhaForm", "confirmar"],
+    "usuario-nome": ["usuarioForm", "nome"],
+    "usuario-login": ["usuarioForm", "usuario"],
+    "usuario-senha": ["usuarioForm", "senha"],
+    "usuario-confirmar": ["usuarioForm", "confirmar"],
+    "redefinir-senha": ["redefinirForm", "senha"],
+    "redefinir-confirmar": ["redefinirForm", "confirmar"] };
+  if (authCampos[el.id]) {
+    state[authCampos[el.id][0]][authCampos[el.id][1]] = el.value;
+    return;
+  }
   if (el.hasAttribute && el.hasAttribute("data-nc-field")) {
     if (state.nc) {
+      if (el.getAttribute("data-nc-field") === "verificador" &&
+          nomeVerificadorTravado()) {
+        el.value = state.nc.verificador;
+        return;
+      }
       state.nc[el.getAttribute("data-nc-field")] = el.value;
       persistNcDraft(false);
     }
@@ -7609,6 +8182,11 @@ document.addEventListener("input", function (event) {
     return;
   }
   if (el.hasAttribute("data-bind")) {
+    if (el.getAttribute("data-bind") === "senderName" &&
+        nomeVerificadorTravado()) {
+      el.value = d.senderName;
+      return;
+    }
     d[el.getAttribute("data-bind")] = el.value;
     if (el.getAttribute("data-bind") === "descricaoPosto") state.confirmRegenDescricao = false;
     updateDerived();
@@ -7685,6 +8263,12 @@ document.addEventListener("input", function (event) {
 document.addEventListener("change", function (event) {
   var el = event.target;
   var d = state.draft;
+  if (el.id === "usuario-papel") { state.usuarioForm.papel = el.value; return; }
+  if (el.hasAttribute && el.hasAttribute("data-usuario-papel")) {
+    atualizarUsuario(Number(el.getAttribute("data-usuario-papel")),
+      { papel: el.value });
+    return;
+  }
   if (el.hasAttribute && el.hasAttribute("data-nc-tubo-incluir")) {
     if (state.nc) {
       state.nc.tubos[Number(el.getAttribute("data-nc-tubo-incluir"))].incluir =
@@ -7697,6 +8281,11 @@ document.addEventListener("change", function (event) {
   }
   if (el.hasAttribute && el.hasAttribute("data-nc-field")) {
     if (state.nc) {
+      if (el.getAttribute("data-nc-field") === "verificador" &&
+          nomeVerificadorTravado()) {
+        el.value = state.nc.verificador;
+        return;
+      }
       state.nc[el.getAttribute("data-nc-field")] = el.value;
       persistNcDraft(true);
     }
@@ -7792,10 +8381,8 @@ document.addEventListener("paste", function (event) {
   }
 });
 render();
-if (serverUrl()) carregarConsolidadoServidor(false);
-if (serverUrl()) syncProjects(true);
-if (serverUrl() && serverQueue().length > 0) flushServerQueue(true);
-if (serverUrl() && ncQueue().length > 0) flushNcQueue(true);
+if (serverUrl()) verificarAuth();
+else state.authChecked = true;
 </script>
 </body>
 </html>
