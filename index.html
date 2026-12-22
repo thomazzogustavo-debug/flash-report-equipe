@@ -315,7 +315,7 @@
    para "mesma-origem": servidor pré-configurado, sem digitar endereço. */
 window.__FLASH_REPORT_SERVIDOR__ = "";
 window.__DPV_VERSAO_SERVIDOR__ = "";
-var DPV_VERSAO = "2026.12.22.4";
+var DPV_VERSAO = "2026.12.22.5";
 /* ================= Constantes dos postos =================
    Cada posto tem seu checklist próprio, com nome limpo na tela (sem
    selo). Todo item pode ser marcado "Não Aplicável"
@@ -1088,6 +1088,7 @@ var LS_RASCUNHOS_ANTERIORES =
 var LS_PREFS = "flashReportEquipe.prefs.v1";
 var LS_QUEUE = "flashReportEquipe.serverQueue.v1";
 var LS_PROJECTS = "flashReportEquipe.projects.v1";
+var LS_RAW_MATERIALS = "flashReportEquipe.materiasPrimas.v1";
 var LS_NCS = "flashReportEquipe.naoConformidades.v1";
 var LS_NC_QUEUE = "flashReportEquipe.naoConformidadesQueue.v1";
 var LS_NC_DRAFT = "flashReportEquipe.naoConformidadeDraft.v1";
@@ -1402,6 +1403,266 @@ function normalizeTubo(tubo, posto, ctx) {
     itens: normalizeEntries(tubo.itens || tubo.checklist, posto, ctxTubo)
   };
 }
+
+/* Matéria-Prima (seção 2, logo após o Resumo): cadastro manual
+   reutilizável, como projetos. Produto, lote, fabricante e datas do
+   controle interno. Na Rev. 06, no máximo os 5 tipos oficiais, um
+   por tipo em cada report; Sakarya/customizada, tipo livre. */
+var RAW_MATERIAL_TYPES_REV06 = ["Polipropileno / Polietileno",
+  "Adesivo em Pó", "Adesivo", "FBE (Primer)", "Rough Coat"];
+var RAW_MATERIAL_TYPE_ALIASES = {
+  "polipropileno": "Polipropileno / Polietileno",
+  "polietileno": "Polipropileno / Polietileno",
+  "pp": "Polipropileno / Polietileno",
+  "pe": "Polipropileno / Polietileno",
+  "polipropileno / polietileno": "Polipropileno / Polietileno",
+  "polipropileno ou polietileno": "Polipropileno / Polietileno",
+  "adesivo em po": "Adesivo em Pó",
+  "adesivo": "Adesivo",
+  "fbe": "FBE (Primer)",
+  "primer": "FBE (Primer)",
+  "fbe (primer)": "FBE (Primer)",
+  "rough coat": "Rough Coat",
+  "roughcoat": "Rough Coat"
+};
+function foldTexto(value) {
+  return String(value == null ? "" : value).trim().toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ");
+}
+function canonicalRawMaterialType(value) {
+  var texto = String(value == null ? "" : value).trim();
+  return RAW_MATERIAL_TYPE_ALIASES[foldTexto(texto)] || texto;
+}
+function mpPick(raw, keys) {
+  for (var i = 0; i < keys.length; i++) {
+    var valor = String(raw[keys[i]] == null ? "" : raw[keys[i]]).trim();
+    if (valor) return valor;
+  }
+  return "";
+}
+function mpDate(value) {
+  var texto = String(value == null ? "" : value).trim().slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(texto)) return texto;
+  var m = texto.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  return m ? m[3] + "-" + m[2] + "-" + m[1] : "";
+}
+function normalizeRawMaterial(raw, ctx) {
+  raw = raw && typeof raw === "object" ? raw : {};
+  ctx = ctx || {};
+  var doServidor = raw.client_id !== undefined ||
+    raw.data_cadastro_sistema !== undefined ||
+    raw.data_inicio_uso !== undefined;
+  var area = plantaAreaDe({
+    planta_area: mpPick(raw, ["planta_area", "plantaArea", "area", "planta"]) ||
+      plantaAreaDe(ctx).planta_area
+  }).planta_area;
+  var serverId = raw.serverId != null ? raw.serverId
+    : (raw.server_id != null ? raw.server_id
+      : (doServidor && raw.id != null ? raw.id : null));
+  return {
+    id: doServidor && raw.serverId == null && raw.server_id == null
+      ? null : (raw.id != null ? raw.id : null),
+    serverId: serverId,
+    clientId: mpPick(raw, ["clientId", "client_id"]).slice(0, 200),
+    tipo: canonicalRawMaterialType(mpPick(raw, ["tipo", "type", "categoria"])),
+    produto: mpPick(raw, ["produto", "product", "nome"]),
+    lote: mpPick(raw, ["lote", "batch", "lot"]),
+    fabricante: mpPick(raw, ["fabricante", "manufacturer", "fornecedor"]),
+    projeto: mpPick(raw, ["projeto", "project"]) ||
+      String(ctx.projeto || ctx.project || "").trim(),
+    cliente: mpPick(raw, ["cliente", "client"]) ||
+      String(ctx.cliente || ctx.client || "").trim(),
+    planta_area: area, planta: area, area: area,
+    dataCadastroSistema: mpDate(mpPick(raw,
+      ["dataCadastroSistema", "data_cadastro_sistema", "dataCadastro",
+       "data_cadastro", "registered_at"])),
+    dataInicioUso: mpDate(mpPick(raw,
+      ["dataInicioUso", "data_inicio_uso", "dataTroca", "data_troca",
+       "inicio_uso", "start_date"])),
+    dataValidade: mpDate(mpPick(raw,
+      ["dataValidade", "data_validade", "validade", "expiry_date"])),
+    observacao: mpPick(raw, ["observacao", "observação", "observation", "nota"])
+  };
+}
+function rawMaterialIdentity(m) {
+  m = normalizeRawMaterial(m, {});
+  if (m.clientId) return "client:" + m.clientId;
+  if (m.serverId != null) return "id:" + m.serverId;
+  if (m.id != null) return "local:" + m.id;
+  return ["conteudo", foldTexto(m.projeto), foldTexto(m.planta_area),
+    foldTexto(m.tipo), foldTexto(m.produto), foldTexto(m.lote),
+    foldTexto(m.fabricante), m.dataInicioUso || ""].join("|");
+}
+function normalizeRawMaterials(raw, ctx) {
+  if (!Array.isArray(raw)) return [];
+  ctx = ctx || {};
+  var area = plantaAreaDe(ctx).planta_area;
+  var rev06 = areaEhRev06(area);
+  var ordem = {};
+  RAW_MATERIAL_TYPES_REV06.forEach(function (tipo, i) { ordem[tipo] = i; });
+  var saida = [], vistos = {}, tiposVistos = {};
+  raw.forEach(function (item) {
+    var m = normalizeRawMaterial(item, ctx);
+    if (!(m.tipo || m.produto || m.lote || m.fabricante)) return;
+    if (rev06) {
+      if (!(m.tipo in ordem)) return;
+      if (tiposVistos[foldTexto(m.tipo)]) return;
+      tiposVistos[foldTexto(m.tipo)] = true;
+    }
+    var identidade = rawMaterialIdentity(m);
+    if (vistos[identidade]) return;
+    vistos[identidade] = true;
+    saida.push(m);
+  });
+  if (rev06) {
+    saida.sort(function (a, b) { return ordem[a.tipo] - ordem[b.tipo]; });
+  }
+  return saida.slice(0, 50);
+}
+function rawMaterialLine(m) {
+  m = normalizeRawMaterial(m, {});
+  var cabeca = [m.tipo, m.produto].filter(Boolean).join(" — ");
+  var partes = cabeca ? [cabeca] : [];
+  if (m.lote) partes.push("Lote: " + m.lote);
+  if (m.fabricante) partes.push("Fabricante: " + m.fabricante);
+  if (m.dataCadastroSistema) {
+    partes.push("Cadastrada no sistema interno em " +
+      formatDate(m.dataCadastroSistema));
+  }
+  if (m.dataInicioUso) {
+    partes.push("Início de uso/troca em " + formatDate(m.dataInicioUso));
+  }
+  if (m.dataValidade) partes.push("Validade: " + formatDate(m.dataValidade));
+  if (m.observacao) partes.push(m.observacao);
+  return partes.join(" · ");
+}
+function rawMaterialLines(d) {
+  return normalizeRawMaterials(d && d.materiasPrimas, d || {})
+    .map(rawMaterialLine);
+}
+function rawMaterialToServer(m) {
+  m = normalizeRawMaterial(m, {});
+  return {
+    id: m.serverId, client_id: m.clientId, tipo: m.tipo,
+    produto: m.produto, lote: m.lote, fabricante: m.fabricante,
+    projeto: m.projeto, cliente: m.cliente, planta_area: m.planta_area,
+    data_cadastro_sistema: m.dataCadastroSistema,
+    data_inicio_uso: m.dataInicioUso, data_validade: m.dataValidade,
+    observacao: m.observacao
+  };
+}
+/* Análise local (sem servidor) espelhando o núcleo: troca é quando
+   a identidade muda no mesmo projeto + Planta/Área + tipo. */
+function analyzeRawMaterialsLocal(reports) {
+  var usos = [];
+  (reports || []).forEach(function (r) {
+    var d = normalizeDraft(clone(r));
+    normalizeRawMaterials(d.materiasPrimas, d).forEach(function (m) {
+      usos.push(Object.assign({}, m, {
+        data: d.reportDate, turno: d.shiftLetter, posto: d.posto,
+        verificador: d.senderName, report_id: d.serverId || d.id,
+        projeto: m.projeto || d.projeto, cliente: m.cliente || d.cliente,
+        planta_area: d.planta_area,
+        data_uso: m.dataInicioUso || d.reportDate,
+        linha: rawMaterialLine(m), _identidade: rawMaterialIdentity(m)
+      }));
+    });
+  });
+  usos.sort(function (a, b) {
+    return String(a.data_uso || a.data).localeCompare(String(b.data_uso || b.data)) ||
+      String(a.data).localeCompare(String(b.data)) ||
+      foldTexto(a.tipo).localeCompare(foldTexto(b.tipo));
+  });
+  var historico = [], atual = {};
+  usos.forEach(function (uso) {
+    var grupo = [foldTexto(uso.projeto), foldTexto(uso.planta_area),
+      foldTexto(uso.tipo)].join("|");
+    var anterior = atual[grupo];
+    var evento = !anterior ? "primeiro uso"
+      : (anterior._identidade !== uso._identidade ? "troca" : "");
+    if (evento) {
+      historico.push(Object.assign({}, uso, { evento: evento,
+        anterior: anterior ? rawMaterialLine(anterior) : "",
+        anterior_lote: anterior ? anterior.lote : "",
+        anterior_produto: anterior ? anterior.produto : "" }));
+      atual[grupo] = uso;
+    }
+  });
+  var trocas = historico.filter(function (h) { return h.evento === "troca"; });
+  function agrupar(chaveFn, rotulos) {
+    var grupos = {};
+    usos.forEach(function (uso) {
+      var chave = chaveFn(uso);
+      if (!grupos[chave]) {
+        grupos[chave] = { usos: 0, cadastrosSet: {}, trocas: 0,
+          ultimo_uso: "", ultima_linha: "" };
+        Object.keys(rotulos).forEach(function (rotulo) {
+          grupos[chave][rotulo] = uso[rotulos[rotulo]];
+        });
+      }
+      var g = grupos[chave];
+      g.usos += 1; g.cadastrosSet[uso._identidade] = true;
+      if (String(uso.data_uso || uso.data) >= g.ultimo_uso) {
+        g.ultimo_uso = uso.data_uso || uso.data;
+        g.ultima_linha = uso.linha;
+      }
+    });
+    trocas.forEach(function (troca) {
+      var g = grupos[chaveFn(troca)];
+      if (g) g.trocas += 1;
+    });
+    return Object.keys(grupos).map(function (chave) {
+      var g = grupos[chave];
+      g.cadastros = Object.keys(g.cadastrosSet).length;
+      delete g.cadastrosSet;
+      return g;
+    }).sort(function (a, b) {
+      return b.trocas - a.trocas || b.usos - a.usos;
+    });
+  }
+  var periodos = {};
+  trocas.forEach(function (troca) {
+    var periodo = String(troca.data_uso || troca.data).slice(0, 7);
+    if (!periodo) return;
+    if (!periodos[periodo]) {
+      periodos[periodo] = { periodo: periodo, trocas: 0, tiposSet: {}, projetosSet: {} };
+    }
+    periodos[periodo].trocas += 1;
+    periodos[periodo].tiposSet[troca.tipo] = true;
+    if (troca.projeto) periodos[periodo].projetosSet[troca.projeto] = true;
+  });
+  var distintas = {}, tipos = {}, projetos = {};
+  usos.forEach(function (u) {
+    distintas[u._identidade] = true;
+    if (u.tipo) tipos[foldTexto(u.tipo)] = true;
+    if (u.projeto) projetos[foldTexto(u.projeto)] = true;
+  });
+  return {
+    indicadores: {
+      cadastros_usados: Object.keys(distintas).length,
+      usos_em_reports: usos.length, trocas: trocas.length,
+      tipos: Object.keys(tipos).length,
+      projetos: Object.keys(projetos).length
+    },
+    por_tipo: agrupar(function (u) { return foldTexto(u.tipo); }, { tipo: "tipo" }),
+    por_produto: agrupar(function (u) {
+      return foldTexto(u.tipo) + "|" + foldTexto(u.produto);
+    }, { tipo: "tipo", produto: "produto" }),
+    por_projeto: agrupar(function (u) {
+      return foldTexto(u.projeto) + "|" + foldTexto(u.planta_area);
+    }, { projeto: "projeto", planta_area: "planta_area" }),
+    por_periodo: Object.keys(periodos).sort().map(function (periodo) {
+      var p = periodos[periodo];
+      return { periodo: p.periodo, trocas: p.trocas,
+        tipos: Object.keys(p.tiposSet).sort(),
+        projetos: Object.keys(p.projetosSet).sort() };
+    }),
+    atuais: Object.keys(atual).map(function (k) { return atual[k]; }),
+    historico: historico, trocas_lista: trocas, usos: usos
+  };
+}
+
 function blankDraft(prefs) {
   prefs = prefs || {};
   var pa = plantaAreaDe(prefs);
@@ -1428,6 +1689,7 @@ function blankDraft(prefs) {
     cliente: prefs.cliente || "",
     dimensoesNominais: prefs.dimensoesNominais || "",
     resumo: "",
+    materiasPrimas: [],
     planta_area: pa.planta_area, planta: pa.planta, area: pa.area,
     plant_id: prefs.plant_id != null ? prefs.plant_id : null,
     area_id: prefs.area_id != null ? prefs.area_id : null,
@@ -1472,6 +1734,15 @@ function exampleDraft() {
   d.cliente = "Cliente Exemplo";
   d.dimensoesNominais = "Ø 100 mm (exemplo fictício)";
   d.resumo = "Verificação do posto concluída conforme programado: 4 tubos registrados, 1 com não conformidade de etiquetagem contida no turno e 1 não acompanhado no horário de almoço.";
+  d.materiasPrimas = normalizeRawMaterials([
+    { tipo: "Polipropileno / Polietileno",
+      produto: "Polipropileno Exemplo (fictício)", lote: "LOTE-FICTICIO-01",
+      fabricante: "Fabricante Exemplo (fictício)",
+      dataCadastroSistema: d.reportDate, dataInicioUso: d.reportDate },
+    { tipo: "FBE (Primer)", produto: "Primer Exemplo (fictício)",
+      lote: "LOTE-FICTICIO-02", fabricante: "Fabricante Exemplo (fictício)",
+      dataCadastroSistema: d.reportDate, dataInicioUso: d.reportDate }
+  ], d);
   d.tubos = ["26 4 1001", "26 4 1002", "26 4 1003", "26 4 1004"].map(function (numero) {
     var tubo = blankTubo(numero, d.posto, d);
     if (numero === "26 4 1004") {
@@ -1522,6 +1793,8 @@ function normalizeDraft(raw) {
   /* Report antigo, sem planta/área/posto: Rev. 06, Saída de Fábrica. */
   var pa = plantaAreaDe(raw);
   d.planta_area = pa.planta_area; d.planta = pa.planta; d.area = pa.area;
+  d.materiasPrimas = normalizeRawMaterials(
+    raw.materiasPrimas || raw.materias_primas || raw.raw_materials, d);
   d.owner_user_id = raw.owner_user_id != null ? raw.owner_user_id : null;
   d.versao = raw.versao != null ? raw.versao
     : (raw.version != null ? raw.version : null);
@@ -1942,7 +2215,7 @@ function trocaPostoTexto(d, novoPosto) {
   }
   return "Trocar de " + d.posto + " para " + novoPosto + " (" +
     plantaAreaCurta(d) + ")? Ao confirmar, " +
-    partes.join("; ") + ". O restante do report (turno, projeto, textos e pendências) fica como está.";
+    partes.join("; ") + ". Matérias-primas marcadas da área anterior são desmarcadas (o cadastro fica salvo). O restante do report (turno, projeto, textos e pendências) fica como está.";
 }
 function aplicarTrocaPosto(d, novoPosto) {
   novoPosto = normalizarPosto(novoPosto,
@@ -1956,6 +2229,11 @@ function aplicarTrocaPosto(d, novoPosto) {
   d.sem_tubos = semTubosPosto(novoPosto,
     Object.assign({}, d, { posto_items: d.posto_items, sem_tubos: null }));
   d.fotos = [];
+  d.materiasPrimas = normalizeRawMaterials(
+    (d.materiasPrimas || []).filter(function (m) {
+      return !m.planta_area ||
+        foldTexto(m.planta_area) === foldTexto(d.planta_area);
+    }), d);
   if (d.sem_tubos) {
     d.tubos = [];
     d.parametros = normalizeEntries(d.parametros, novoPosto, d);
@@ -2252,6 +2530,9 @@ function pendenciasEmailLines(d) {
         return partes.length ? "- " + texto + " — " + partes.join(" — ") : "- " + texto;
       });
 }
+function materiasPrimasEmailLines(d) {
+  return rawMaterialLines(d).map(function (linha) { return "- " + linha; });
+}
 function buildEmailBody(d) {
   var posto = normalizarPosto(d.posto, d);
   var verificacoesLines = verificacoesEmailLines(d);
@@ -2268,9 +2549,12 @@ function buildEmailBody(d) {
   }
   if (projetoLinha(d)) sections.push([projetoLinha(d)]);
   sections.push(
-    ["Resumo"].concat(bulletLines(d.resumo, "[preencher o essencial do turno]")),
-    ["Verificações realizadas — " + posto].concat(verificacoesLines)
-  );
+    ["Resumo"].concat(bulletLines(d.resumo, "[preencher o essencial do turno]")));
+  if (materiasPrimasEmailLines(d).length) {
+    sections.push(["Matéria-Prima"].concat(materiasPrimasEmailLines(d)));
+  }
+  sections.push(
+    ["Verificações realizadas — " + posto].concat(verificacoesLines));
   if (d.descricaoPosto.trim() !== "") {
     sections.push(["Descrição do Posto", d.descricaoPosto.trim()]);
   }
@@ -2398,6 +2682,12 @@ function buildConsolidadoLocal(reports, opcoes) {
   var projetoUnico = linhasProjeto.length > 0 && linhasProjeto[0] !== "" &&
     linhasProjeto.every(function (linha) { return linha === linhasProjeto[0]; })
     ? linhasProjeto[0] : "";
+  var mpPorReport = ordenados.map(function (d) {
+    return rawMaterialLines(d).join("\n");
+  });
+  var mpComum = mpPorReport.length > 0 && mpPorReport[0] !== "" &&
+    mpPorReport.every(function (linha) { return linha === mpPorReport[0]; })
+    ? rawMaterialLines(ordenados[0]) : [];
   function secoesDoReport(d) {
     var posto = normalizarPosto(d.posto, d);
     var secoes = [];
@@ -2408,6 +2698,10 @@ function buildConsolidadoLocal(reports, opcoes) {
     if (!projetoUnico && projetoLinha(d)) secoes.push(projetoLinha(d));
     secoes.push(["Resumo"].concat(
       bulletLines(d.resumo, "[preencher o essencial do turno]")).join("\n"));
+    if (!mpComum.length && materiasPrimasEmailLines(d).length) {
+      secoes.push(["Matéria-Prima"].concat(
+        materiasPrimasEmailLines(d)).join("\n"));
+    }
     secoes.push([(ehExtrusora(d)
       ? "Verificações realizadas — " + rotuloParametros(d).toLowerCase()
       : "Verificações realizadas")].concat(verificacoesEmailLines(d)).join("\n"));
@@ -2447,6 +2741,11 @@ function buildConsolidadoLocal(reports, opcoes) {
       ordenados.length + " report(s) de " + gruposPosto.length + " posto(s): " +
       joinPt(postos) + ".");
   if (projetoUnico) blocos.push(projetoUnico);
+  if (mpComum.length) {
+    blocos.push(["Matéria-Prima"].concat(mpComum.map(function (linha) {
+      return "- " + linha;
+    })).join("\n"));
+  }
   gruposPosto.forEach(function (grupoPosto) {
     var doPosto = ordenados.filter(function (d) {
       return chavePostoArea(d) === grupoPosto.chave;
@@ -2570,6 +2869,9 @@ function ensurePeriod(text) {
 function generateDescricaoLocal(d) {
   var posto = normalizarPosto(d.posto, d);
   var sentences = [plantaAreaLinha(d) + ".", "Posto: " + posto + "."];
+  if (rawMaterialLines(d).length) {
+    sentences.push("Matéria-Prima: " + rawMaterialLines(d).join("; ") + ".");
+  }
   if (ehExtrusora(d)) {
     var parametros = normalizeEntries(d.parametros, posto, d);
     if (resumirParametros(parametros).preenchidos > 0) {
@@ -3413,6 +3715,34 @@ function buildFlashReportPdf(report, isExample, photos) {
     pdf.paragraph(report.resumo.trim(), { size: 10, leading: 14.5 });
   } else {
     bulletSection(pdf, "", "[preencher o essencial do turno]", BLUE_295);
+  }
+  sectionHeading(pdf, nextSectionNumber(), "Matéria-Prima", BLUE_247);
+  var materiasPdf = normalizeRawMaterials(report.materiasPrimas, report);
+  if (!materiasPdf.length) {
+    pdf.paragraph("Nenhuma matéria-prima registrada neste report.",
+      { size: 10, leading: 14.5 });
+  } else {
+    pdf.y -= 2;
+    pdfTable(pdf, [
+      { title: "Tipo", width: 104 },
+      { title: "Produto", width: 118 },
+      { title: "Lote", width: 76 },
+      { title: "Fabricante", width: 86 },
+      { title: "Datas (controle interno)",
+        width: CONTENT_W - 104 - 118 - 76 - 86 }
+    ], materiasPdf.map(function (m) {
+      var datas = [];
+      if (m.dataCadastroSistema) {
+        datas.push("Cadastrada no sistema: " + formatDate(m.dataCadastroSistema));
+      }
+      if (m.dataInicioUso) {
+        datas.push("Início de uso/troca: " + formatDate(m.dataInicioUso));
+      }
+      if (m.dataValidade) datas.push("Validade: " + formatDate(m.dataValidade));
+      if (m.observacao) datas.push(m.observacao);
+      return [m.tipo || "—", m.produto || "—", m.lote || "—",
+        m.fabricante || "—", datas.join("\n") || "—"];
+    }), BLUE_247, null);
   }
   sectionHeading(pdf, nextSectionNumber(), "Verificações realizadas — " + posto, TEAL_315);
   if (ehExtrusora(report)) {
@@ -4302,9 +4632,15 @@ var state = {
   projetoForm: { id: null, serverId: null, clientId: "", projeto: "",
     cliente: "", dimensoesNominais: "" },
   projetoMsg: "", projetoBusy: false, confirmDeleteProjetoId: null,
+  materiaPrimaForm: { id: null, serverId: null, clientId: "", tipo: "",
+    produto: "", lote: "", fabricante: "", dataCadastroSistema: "",
+    dataInicioUso: "", dataValidade: "", observacao: "" },
+  materiaPrimaMsg: "", materiaPrimaBusy: false,
+  confirmDeleteMateriaPrimaId: null,
   consultaReports: null, consultaAnalise: null, consultaBusy: false, consultaErro: "",
   consultaDetalhe: null,
   consultaNcs: null, consultaAnaliseNc: null, consultaNcErro: "",
+  consultaAnaliseMp: null,
   /* Tela de Não Conformidade (fora das 4 abas): nc é o documento em
      edição; ncVolta diz para onde o botão Voltar retorna. */
   nc: null, ncVolta: "novo", ncMsg: "", ncErro: "", ncBusy: false,
@@ -4527,7 +4863,12 @@ function reportToServer(d, status) {
       parametros: ehExtrusora(d)
         ? entriesToDict(normalizeEntries(d.parametros, posto, d))
         : {},
-      resumo: d.resumo, rawNotes: state.notes || "",
+      resumo: d.resumo,
+      materiasPrimas: normalizeRawMaterials(d.materiasPrimas, d)
+        .map(rawMaterialToServer),
+      materias_primas: normalizeRawMaterials(d.materiasPrimas, d)
+        .map(rawMaterialToServer),
+      rawNotes: state.notes || "",
       ocorrencias: d.ocorrencias, paradas: d.paradas, seguranca: d.seguranca,
       descricaoPosto: d.descricaoPosto, uim: !!d.uim, status: status || "finalizado",
       client_id: clientIdFor(d), tubos: tubos,
@@ -4801,6 +5142,7 @@ function authDepoisLogin(usuario, mensagem) {
   carregarPlantasAreas(false);
   carregarConsolidadoServidor(false);
   syncProjects(true);
+  syncRawMaterials(true);
   if (serverQueue().length > 0) flushServerQueue(true);
   if (ncQueue().length > 0) flushNcQueue(true);
   if (authEhGestor()) buscarConsulta();
@@ -4832,6 +5174,7 @@ function verificarAuth() {
         carregarPlantasAreas(false);
         carregarConsolidadoServidor(false);
         syncProjects(true);
+        syncRawMaterials(true);
         if (serverQueue().length > 0) flushServerQueue(true);
         if (ncQueue().length > 0) flushNcQueue(true);
         if (authEhGestor()) buscarConsulta();
@@ -5168,7 +5511,7 @@ function loginHtml() {
 }
 /* Zerar histórico e análise (só administrador no servidor; sem
    servidor, só neste aparelho). Apaga reports, NCs, fotos, auditoria,
-   filas e histórico local; mantém usuários, projetos, Planta/Área,
+   filas e histórico local; mantém usuários, projetos, matérias-primas cadastradas, Planta/Área,
    postos e preferências. No servidor, backup automático antes. */
 function limparHistoricoLocal() {
   historyReports = [];
@@ -5271,7 +5614,7 @@ function zerarHistoricoHtml(contexto) {
     (serverUrl()
       ? "Somente o administrador. Apaga reports, não conformidades, fotos e auditoria do servidor e o histórico/filas deste aparelho. "
       : "Apaga reports, não conformidades, fotos, filas e histórico deste aparelho. ") +
-    "Mantém usuários, projetos, Planta/Área, postos e preferências." +
+    "Mantém usuários, projetos, matérias-primas cadastradas, Planta/Área, postos e preferências." +
     (serverUrl()
       ? " Antes de apagar, o servidor grava backup automático do banco e das fotos na pasta backups/."
       : "") + "</p>";
@@ -5958,6 +6301,265 @@ function salvarProjetoCadastro() {
     setNotice(state.projetoMsg);
   });
 }
+
+/* ================= Matérias-Primas =================
+   Cadastro manual reutilizável, igual ao de projetos: sem servidor
+   fica neste aparelho; com servidor sincroniza para a equipe. O
+   report guarda uma cópia (snapshot) das usadas, então editar ou
+   excluir o cadastro não reescreve report antigo. Troca de lote,
+   fabricante ou datas é um cadastro novo do mesmo tipo — é assim
+   que o histórico de trocas aparece na Consulta e Análise. */
+var localRawMaterials = lsGet(LS_RAW_MATERIALS);
+if (!Array.isArray(localRawMaterials)) localRawMaterials = [];
+localRawMaterials = localRawMaterials.map(function (m) {
+  return normalizeRawMaterial(m, {});
+}).filter(function (m) { return m && m.produto && m.lote && m.fabricante; });
+function saveLocalRawMaterials() { lsSet(LS_RAW_MATERIALS, localRawMaterials); }
+function materiaPrimaClientId(m) {
+  if (!m.clientId) m.clientId = "mp-" + (m.id || Date.now()) + "-" +
+    Math.floor(Math.random() * 100000);
+  return m.clientId;
+}
+function upsertLocalRawMaterial(dados) {
+  var m = normalizeRawMaterial(dados, state.draft || {});
+  if (!m || !m.produto || !m.lote || !m.fabricante) return null;
+  var found = null;
+  localRawMaterials.forEach(function (item) {
+    if (found) return;
+    if ((m.id != null && item.id === m.id) ||
+        (m.serverId != null && item.serverId === m.serverId) ||
+        (m.clientId && item.clientId === m.clientId) ||
+        rawMaterialIdentity(item) === rawMaterialIdentity(m)) found = item;
+  });
+  if (found) {
+    var keepId = found.id;
+    Object.keys(m).forEach(function (k) { found[k] = m[k]; });
+    found.id = keepId;
+    materiaPrimaClientId(found);
+    saveLocalRawMaterials();
+    return found;
+  }
+  m.id = m.id != null ? m.id : Date.now() + Math.floor(Math.random() * 1000);
+  materiaPrimaClientId(m);
+  localRawMaterials.push(m);
+  localRawMaterials.sort(function (a, b) {
+    return (a.projeto + a.tipo + a.produto + a.lote)
+      .localeCompare(b.projeto + b.tipo + b.produto + b.lote, "pt-BR");
+  });
+  saveLocalRawMaterials();
+  return m;
+}
+function postMateriaPrima(m) {
+  return fetchWithTimeout(serverUrl() + "/materias-primas", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      id: m.serverId || undefined, client_id: materiaPrimaClientId(m),
+      tipo: m.tipo, produto: m.produto, lote: m.lote,
+      fabricante: m.fabricante, projeto: m.projeto, cliente: m.cliente,
+      planta_area: m.planta_area,
+      data_cadastro_sistema: m.dataCadastroSistema,
+      data_inicio_uso: m.dataInicioUso, data_validade: m.dataValidade,
+      observacao: m.observacao
+    })
+  }, 15000).then(function (response) {
+    return response.json().catch(function () { return {}; }).then(function (data) {
+      if (!response.ok || !data.ok) {
+        throw new Error(data.erro || ("O servidor respondeu com erro " + response.status + "."));
+      }
+      return data.materia_prima;
+    });
+  });
+}
+function syncRawMaterials(silent) {
+  if (!serverUrl() || state.materiaPrimaBusy) return Promise.resolve(false);
+  state.materiaPrimaBusy = true;
+  return fetchWithTimeout(serverUrl() + "/materias-primas", {}, 15000)
+    .then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (data) {
+        if (!r.ok || !data.ok) throw new Error(data.erro || "erro " + r.status);
+        return data.materias_primas || [];
+      });
+    })
+    .then(function (doServidor) {
+      doServidor.forEach(function (sm) { upsertLocalRawMaterial(sm); });
+      var pendentes = localRawMaterials.filter(function (m) { return !m.serverId; });
+      if (authEhGestor()) pendentes = [];
+      var chain = Promise.resolve();
+      pendentes.forEach(function (m) {
+        chain = chain.then(function () {
+          return postMateriaPrima(m).then(function (salva) {
+            m.serverId = salva.id;
+            if (salva.client_id) m.clientId = salva.client_id;
+            saveLocalRawMaterials();
+          });
+        });
+      });
+      return chain;
+    })
+    .then(function () {
+      state.materiaPrimaBusy = false;
+      if (!silent) {
+        state.materiaPrimaMsg = "Matérias-primas sincronizadas com o servidor.";
+        render();
+      }
+      return true;
+    })
+    .catch(function () {
+      state.materiaPrimaBusy = false;
+      if (!silent) {
+        state.materiaPrimaMsg = "Não consegui sincronizar com o servidor agora. " +
+          "O cadastro continua salvo neste aparelho.";
+        render();
+      }
+      return false;
+    });
+}
+function materiasPrimasDoReport(d) {
+  var projeto = String(d.projeto || "").trim().toLowerCase();
+  var area = plantaAreaDe(d).planta_area.toLowerCase();
+  return localRawMaterials.filter(function (m) {
+    var mesmoProjeto = !m.projeto || !projeto ||
+      m.projeto.trim().toLowerCase() === projeto;
+    var mesmaArea = !m.planta_area ||
+      m.planta_area.trim().toLowerCase() === area;
+    return mesmoProjeto && mesmaArea;
+  });
+}
+function materiaPrimaSelecionada(d, m) {
+  var id = rawMaterialIdentity(m);
+  return normalizeRawMaterials(d.materiasPrimas, d).some(function (item) {
+    return rawMaterialIdentity(item) === id ||
+      (m.clientId && item.clientId === m.clientId) ||
+      (m.serverId != null && item.serverId === m.serverId);
+  });
+}
+function selecionarMateriaPrima(m, selecionar) {
+  var d = state.draft;
+  var atuais = normalizeRawMaterials(d.materiasPrimas, d);
+  if (!selecionar) {
+    var id = rawMaterialIdentity(m);
+    d.materiasPrimas = atuais.filter(function (item) {
+      return rawMaterialIdentity(item) !== id &&
+        !(m.clientId && item.clientId === m.clientId) &&
+        !(m.serverId != null && item.serverId === m.serverId);
+    });
+    return true;
+  }
+  if (areaEhRev06(d.area, d.planta)) {
+    var tipo = canonicalRawMaterialType(m.tipo);
+    if (RAW_MATERIAL_TYPES_REV06.indexOf(tipo) === -1) {
+      state.materiaPrimaMsg = "Na Revestimento Externo (Rev. 06), use um dos " +
+        "cinco tipos: " + RAW_MATERIAL_TYPES_REV06.join(", ") + ".";
+      return false;
+    }
+    atuais = atuais.filter(function (item) {
+      return canonicalRawMaterialType(item.tipo) !== tipo;
+    });
+  }
+  atuais.push(normalizeRawMaterial(m, d));
+  d.materiasPrimas = normalizeRawMaterials(atuais, d);
+  registrarInteracaoVerificacao();
+  return true;
+}
+function limparMateriaPrimaForm() {
+  state.materiaPrimaForm = { id: null, serverId: null, clientId: "",
+    tipo: "", produto: "", lote: "", fabricante: "",
+    dataCadastroSistema: "", dataInicioUso: "", dataValidade: "",
+    observacao: "" };
+  state.confirmDeleteMateriaPrimaId = null;
+}
+function salvarMateriaPrimaCadastro() {
+  if (authEhGestor()) {
+    state.materiaPrimaMsg = "Gestor consulta as matérias-primas, sem cadastrar ou editar.";
+    render(); return;
+  }
+  var form = state.materiaPrimaForm;
+  var d = state.draft;
+  var dados = Object.assign({}, form, {
+    projeto: d.projeto || "", cliente: d.cliente || "",
+    planta_area: plantaAreaDe(d).planta_area
+  });
+  var m = normalizeRawMaterial(dados, d);
+  if (!m || !m.tipo || !m.produto || !m.lote || !m.fabricante) {
+    state.materiaPrimaMsg = "Informe tipo, produto, lote e fabricante para cadastrar.";
+    render(); return;
+  }
+  if (areaEhRev06(d.area, d.planta) &&
+      RAW_MATERIAL_TYPES_REV06.indexOf(canonicalRawMaterialType(m.tipo)) === -1) {
+    state.materiaPrimaMsg = "Na Revestimento Externo (Rev. 06), o tipo precisa ser " +
+      "um destes cinco: " + RAW_MATERIAL_TYPES_REV06.join(", ") + ".";
+    render(); return;
+  }
+  var editando = form.id != null || form.serverId != null;
+  var troca = false;
+  if (editando) {
+    var original = null;
+    localRawMaterials.forEach(function (item) {
+      if ((form.id != null && item.id === form.id) ||
+          (form.serverId != null && item.serverId === form.serverId) ||
+          (form.clientId && item.clientId === form.clientId)) original = item;
+    });
+    if (original && (foldTexto(original.tipo) !== foldTexto(m.tipo) ||
+        foldTexto(original.produto) !== foldTexto(m.produto) ||
+        foldTexto(original.lote) !== foldTexto(m.lote) ||
+        foldTexto(original.fabricante) !== foldTexto(m.fabricante) ||
+        original.dataCadastroSistema !== m.dataCadastroSistema ||
+        original.dataInicioUso !== m.dataInicioUso)) {
+      /* Mudou a matéria-prima: novo cadastro do mesmo tipo, para a
+         troca entrar no histórico sem apagar a anterior. */
+      troca = true;
+      m.id = null; m.serverId = null; m.clientId = "";
+    }
+  }
+  var salvo = upsertLocalRawMaterial(m);
+  selecionarMateriaPrima(salvo, true);
+  limparMateriaPrimaForm();
+  autosaveDraft();
+  if (!serverUrl()) {
+    state.materiaPrimaMsg = (troca ? "Troca registrada: nova matéria-prima cadastrada, anterior preservada"
+      : editando ? "Matéria-prima atualizada" : "Matéria-prima cadastrada") +
+      " neste aparelho e marcada como usada neste report.";
+    setNotice(state.materiaPrimaMsg);
+    return;
+  }
+  state.materiaPrimaBusy = true;
+  state.materiaPrimaMsg = "Salvando matéria-prima no servidor…";
+  render();
+  postMateriaPrima(salvo).then(function (doServidor) {
+    salvo.serverId = doServidor.id;
+    if (doServidor.client_id) salvo.clientId = doServidor.client_id;
+    saveLocalRawMaterials();
+    selecionarMateriaPrima(salvo, true);
+    autosaveDraft();
+    state.materiaPrimaBusy = false;
+    state.materiaPrimaMsg = (troca ? "Troca registrada: nova matéria-prima cadastrada, anterior preservada"
+      : editando ? "Matéria-prima atualizada" : "Matéria-prima cadastrada") +
+      " neste aparelho e no servidor, marcada como usada neste report.";
+    setNotice(state.materiaPrimaMsg);
+  }).catch(function () {
+    state.materiaPrimaBusy = false;
+    state.materiaPrimaMsg = "Matéria-prima salva neste aparelho; servidor " +
+      "indisponível, sincroniza na próxima abertura.";
+    setNotice(state.materiaPrimaMsg);
+  });
+}
+function excluirMateriaPrimaCadastro(id) {
+  var alvo = null;
+  localRawMaterials.forEach(function (m) { if (m.id === id) alvo = m; });
+  if (!alvo) return;
+  localRawMaterials = localRawMaterials.filter(function (m) { return m.id !== id; });
+  saveLocalRawMaterials();
+  state.confirmDeleteMateriaPrimaId = null;
+  if (state.materiaPrimaForm.id === id) limparMateriaPrimaForm();
+  state.materiaPrimaMsg = "Cadastro excluído. Reports já salvos mantêm a cópia da matéria-prima usada.";
+  if (serverUrl() && alvo.serverId && !authEhGestor()) {
+    fetchWithTimeout(serverUrl() + "/materias-primas/" + alvo.serverId,
+      { method: "DELETE" }, 15000).catch(function () { /* segue local */ });
+  }
+  setNotice(state.materiaPrimaMsg);
+}
+
 function projetoHtml() {
   var form = state.projetoForm;
   var editando = form.id != null || form.serverId != null;
@@ -6009,9 +6611,28 @@ function projetoHtml() {
           '<button type="button" class="btn btn-sm" data-action="projeto-editar" data-id="' + p.id + '">Editar</button>' +
           apagar + "</div></article>";
       }).join("");
+  var mpLista = localRawMaterials.length === 0
+    ? '<p class="small-dim" style="margin:.5rem 0 0">Nenhuma matéria-prima cadastrada ainda. Cadastre na seção 2 · Matéria-Prima ao montar o report; ela fica salva aqui por projeto, igual ao cadastro de projetos.</p>'
+    : localRawMaterials.map(function (m) {
+        return '<article class="card" style="margin-top:.5rem;padding:.7rem .85rem">' +
+          '<p style="margin:0"><strong>' + esc(m.tipo || "Matéria-prima") + "</strong>" +
+          (m.produto ? " — " + esc(m.produto) : "") + "</p>" +
+          '<p class="small-dim" style="margin:.3rem 0 0">' +
+          esc(rawMaterialLine(m)) +
+          (m.projeto ? " · Projeto: " + esc(m.projeto) : "") +
+          " · " + esc(m.planta_area || "") +
+          (m.serverId ? " · no servidor" : " · só neste aparelho") +
+          "</p></article>";
+      }).join("");
+  var mpSecao = '<div style="border-top:1px solid var(--border);margin-top:1rem;padding-top:.85rem">' +
+    '<p style="margin:0;font-weight:600">Matérias-primas cadastradas (' +
+    localRawMaterials.length + ")</p>" +
+    '<p class="small-dim" style="margin:.35rem 0 0">Cadastro manual por projeto, reutilizável na seção 2 · Matéria-Prima do report. Troca de lote/fabricante/data é um cadastro novo do mesmo tipo; a anterior fica para o histórico de trocas na Consulta e Análise.</p>' +
+    mpLista +
+    '<div class="row" style="margin-top:.75rem"><button type="button" class="btn btn-sm btn-primary" data-action="aba" data-tab="novo">Cadastrar / usar no report</button></div></div>';
   return sectionHtml("§", "Projetos", "var(--accent)",
     "Informações do projeto: só Projeto, Cliente e Dimensões Nominais. Cadastre uma vez e selecione ao montar o report.",
-    "", inner + lista);
+    "", inner + lista + mpSecao);
 }
 
 function serverPanelHtml(d) {
@@ -7474,6 +8095,84 @@ function consultaLeituraHtml(analise) {
           }), "Sem duplicidades."))
       : "") + "</div>";
 }
+
+function consultaMateriasPrimasHtml(analise) {
+  var mp = state.consultaAnaliseMp ||
+    (analise && (analise.analise_materias_primas || analise.materias_primas)) ||
+    null;
+  if (!mp && !serverUrl()) mp = analyzeRawMaterialsLocal(historyReports);
+  if (!mp) return "";
+  var ind = mp.indicadores || {};
+  function stat(valor, rotulo) {
+    return '<div class="stat"><div class="value">' + (valor || 0) +
+      '</div><div class="name">' + rotulo + "</div></div>";
+  }
+  function box(titulo, inner) {
+    return '<div class="analise-box"><h3>' + titulo + "</h3>" + inner + "</div>";
+  }
+  function lista(itens, vazio) {
+    return itens.length ? '<ul class="analise-list">' + itens.join("") + "</ul>"
+      : '<p class="small-dim" style="margin:0">' + vazio + "</p>";
+  }
+  var porTipo = lista((mp.por_tipo || []).map(function (x) {
+    return "<li><strong>" + esc(x.tipo || "Sem tipo") + "</strong>: " +
+      (x.trocas || 0) + " troca(s) · " + (x.cadastros || 0) +
+      " cadastro(s) usado(s) · " + (x.usos || 0) + " uso(s) em reports</li>";
+  }), "Nenhuma matéria-prima usada no período.");
+  var porProduto = lista((mp.por_produto || []).map(function (x) {
+    return "<li><strong>" + esc(x.produto || "Sem produto") + "</strong> (" +
+      esc(x.tipo || "") + "): " + (x.trocas || 0) + " troca(s) · " +
+      (x.cadastros || 0) + " cadastro(s)/lote(s) · " + (x.usos || 0) +
+      " uso(s)</li>";
+  }), "Sem produtos no período.");
+  var porProjeto = lista((mp.por_projeto || []).map(function (x) {
+    return "<li><strong>" + esc(x.projeto || "Sem projeto") + "</strong> · " +
+      esc(x.planta_area || "") + ": " + (x.trocas || 0) + " troca(s) · " +
+      (x.cadastros || 0) + " cadastro(s) · " + (x.usos || 0) + " uso(s)</li>";
+  }), "Sem projetos com matéria-prima no período.");
+  var porPeriodo = lista((mp.por_periodo || []).map(function (x) {
+    var partes = String(x.periodo || "").split("-");
+    var rotulo = partes.length === 2 ? partes[1] + "/" + partes[0] : x.periodo;
+    return "<li><strong>" + esc(rotulo) + "</strong>: " + (x.trocas || 0) +
+      " troca(s)" +
+      ((x.tipos || []).length ? " · " + esc(x.tipos.join(", ")) : "") +
+      ((x.projetos || []).length ? " · " + esc(x.projetos.join(", ")) : "") +
+      "</li>";
+  }), "Nenhuma troca no período.");
+  var atuais = lista((mp.atuais || []).map(function (x) {
+    return "<li>" + esc(x.linha || rawMaterialLine(x)) +
+      ' <span class="small-dim">(' +
+      esc(x.projeto || "sem projeto") + " · " + esc(x.planta_area || "") +
+      ")</span></li>";
+  }), "Nenhuma matéria-prima atual no período.");
+  var historico = lista((mp.historico || []).map(function (x) {
+    return "<li><strong>" +
+      esc(x.evento === "troca" ? "Troca" : "Primeiro uso") + "</strong> em " +
+      esc(formatDate(x.data_uso || x.data)) + ": " +
+      esc(x.linha || rawMaterialLine(x)) +
+      (x.anterior ? '<br><span class="small-dim">Anterior: ' +
+        esc(x.anterior) + "</span>" : "") +
+      ' <span class="small-dim">(' + esc(x.projeto || "sem projeto") +
+      " · " + esc(x.planta_area || "") + " · " + esc(x.posto || "") +
+      ")</span></li>";
+  }), "Sem primeiro uso ou trocas no período.");
+  return '<h3 style="margin:1rem 0 .5rem">Matéria-Prima — usadas e trocas</h3>' +
+    '<p class="small-dim" style="margin:0 0 .6rem">Troca é quando a matéria-prima de um tipo muda no mesmo projeto e Planta/Área. Repetir a mesma em vários postos/turnos não conta como troca.</p>' +
+    '<div class="stats5">' +
+    stat(ind.cadastros_usados, "cadastros usados") +
+    stat(ind.usos_em_reports, "usos em reports") +
+    stat(ind.trocas, "trocas") +
+    stat(ind.tipos, "tipos") +
+    stat(ind.projetos, "projetos") + "</div>" +
+    '<div class="analise-grid" style="margin-top:.75rem">' +
+    box("Trocas por tipo", porTipo) +
+    box("Trocas por produto", porProduto) +
+    box("Trocas por projeto", porProjeto) +
+    box("Trocas por período", porPeriodo) +
+    box("Matérias-primas atuais", atuais) +
+    box("Histórico de primeiro uso e trocas", historico) +
+    "</div>";
+}
 function consultaCsvHtml() {
   var params = [];
   [["de", state.consultaDe], ["ate", state.consultaAte], ["turno", state.consultaTurno],
@@ -7486,7 +8185,9 @@ function consultaCsvHtml() {
     '<a class="btn btn-sm" href="' + esc(serverUrl()) + '/analise.csv?tipo=reports' + extra +
     '" download>' + icon("download", 15) + " Exportar reports (CSV)</a>" +
     '<a class="btn btn-sm" href="' + esc(serverUrl()) + '/analise.csv?tipo=tubos' + extra +
-    '" download>' + icon("download", 15) + " Exportar tubos (CSV)</a></div>";
+    '" download>' + icon("download", 15) + " Exportar tubos (CSV)</a>" +
+    '<a class="btn btn-sm" href="' + esc(serverUrl()) + '/analise.csv?tipo=materias-primas' + extra +
+    '" download>' + icon("download", 15) + " Exportar matérias-primas (CSV)</a></div>";
 }
 function consultaFiltrosHtml() {
   function campo(id, rotulo, tipo, valor, extra) {
@@ -7536,8 +8237,10 @@ function consultaFiltrosHtml() {
 }
 function consultaListaHtml() {
   if (!serverUrl()) {
-    return '<p class="small-dim">A consulta lê os reports salvos no servidor da qualidade. ' +
-      "Abra esta página pelo endereço do servidor ou configure o endereço em Sobre, no fim da página.</p>";
+    return '<p class="small-dim">A consulta da equipe lê os reports salvos no servidor da qualidade. ' +
+      "Abra esta página pelo endereço do servidor ou configure o endereço em Sobre, no fim da página. " +
+      "Sem servidor, abaixo ficam só as matérias-primas dos reports deste aparelho.</p>" +
+      consultaMateriasPrimasHtml(null);
   }
   if (state.consultaErro &&
       (!state.consultaReports || state.consultaReports.length === 0)) {
@@ -7555,10 +8258,11 @@ function consultaListaHtml() {
     ? '<p class="error-box" role="alert">' + esc(state.consultaErro) + "</p>" : "") +
     (analise ? consultaIndicadoresHtml(analise) : "");
   if (reports.length === 0) {
-    return html + consultaNcHtml() +
+    return html + consultaMateriasPrimasHtml(analise) + consultaNcHtml() +
       '<p class="small-dim" style="margin-top:.75rem">Nenhum report encontrado com esses filtros. Ajuste o período ou limpe os filtros e busque de novo.</p>';
   }
-  if (analise) html += consultaGraficosHtml(analise) + consultaLeituraHtml(analise) + consultaCsvHtml();
+  if (analise) html += consultaGraficosHtml(analise) + consultaLeituraHtml(analise) +
+    consultaMateriasPrimasHtml(analise) + consultaCsvHtml();
   html += consultaNcHtml();
   if (analise) html += '<h3 style="margin:1rem 0 0">Reports do período</h3>';
   html += reports.map(function (r) {
@@ -7589,6 +8293,13 @@ function consultaListaHtml() {
             dimensoesNominais: r.dimensions })) + "</p>" : "") +
       "</div></div>" +
       (r.summary ? '<p style="margin:.6rem 0 0">' + esc(r.summary) + "</p>" : "") +
+      ((r.materias_primas_texto || (r.materias_primas || []).map(function (m) {
+          return rawMaterialLine(m);
+        }).join("; "))
+        ? '<p class="small-dim" style="margin:.45rem 0 0"><strong>Matéria-Prima:</strong> ' +
+          esc(r.materias_primas_texto || (r.materias_primas || []).map(function (m) {
+            return rawMaterialLine(m);
+          }).join("; ")) + "</p>" : "") +
       (correcaoAdminTexto(r)
         ? '<p class="small-dim" style="margin:.45rem 0 0">' +
           esc(correcaoAdminTexto(r)) + "</p>" : "") +
@@ -7630,7 +8341,14 @@ function consultaDetalheHtml(r) {
           dimensoesNominais: r.dimensions })) + "</p>" : "");
   html += auditoriaHtml(r, "Histórico de versões/edições");
   html += secaoLeitura("1 · Resumo", r.summary);
-  html += "<h3 style=\"margin:1rem 0 .35rem\">2 · Verificações realizadas — " +
+  var mpDetalhe = normalizeRawMaterials(r.materias_primas || r.materiasPrimas, r);
+  html += "<h3 style=\"margin:1rem 0 .35rem\">2 · Matéria-Prima</h3>" +
+    (mpDetalhe.length
+      ? '<ul style="margin:0;padding-left:1.1rem">' + mpDetalhe.map(function (m) {
+          return "<li>" + esc(rawMaterialLine(m)) + "</li>";
+        }).join("") + "</ul>"
+      : '<p class="small-dim" style="margin:0">Nenhuma matéria-prima registrada neste report.</p>');
+  html += "<h3 style=\"margin:1rem 0 .35rem\">3 · Verificações realizadas — " +
     esc(plantaAreaCurta(r)) + " · " + esc(posto) + "</h3>";
   if (ehExtrusora(r)) {
     var parametros = parametrosServidor(r);
@@ -7769,6 +8487,9 @@ function buscarConsulta() {
       state.consultaAnalise = data.analise || null;
       state.consultaAnaliseNc = (data.analise && data.analise.analise_nc) ||
         data.analise_nc || null;
+      state.consultaAnaliseMp = data.analise_materias_primas ||
+        (data.analise && (data.analise.analise_materias_primas ||
+          data.analise.materias_primas)) || null;
       /* NCs do mesmo período/posto; erro aqui não quebra os reports. */
       return buscarNcsConsulta(pares);
     })
@@ -8137,7 +8858,9 @@ function reportServidorParaDraft(r) {
     senderRole: r.sector || "Verificação e Controle",
     projeto: r.project || "", cliente: r.client || "",
     dimensoesNominais: r.dimensions || "",
-    resumo: r.summary || "", planta: plantaAreaDe(r).planta,
+    resumo: r.summary || "",
+    materiasPrimas: r.materiasPrimas || r.materias_primas || [],
+    planta: plantaAreaDe(r).planta,
     area: plantaAreaDe(r).area, plant_id: r.plant_id,
     area_id: r.area_id, posto: posto,
     posto_items: snapshotItens(r), sem_tubos: ehExtrusora(r),
@@ -8962,7 +9685,7 @@ function suggestionItemsHtml() {
     "Sugestão local — aplique só o que estiver certo:</p>";
   if (items.length === 0) {
     html += '<p class="small-dim">Não deu para organizar essas anotações por palavras-chave. ' +
-      "Detalhe um pouco mais ou preencha manualmente abaixo. As verificações do posto você lança na seção 2.</p>";
+      "Detalhe um pouco mais ou preencha manualmente abaixo. As verificações do posto você lança na seção 3.</p>";
   } else {
     html += items.map(function (item) {
       var applied = !!state.applied[item.key];
@@ -9004,12 +9727,143 @@ function projetoReportHtml(d) {
     '<p class="small-dim" style="margin:.5rem 0 0">Selecione um projeto da aba Projetos ou preencha direto. ' +
     "Preenchido, entra no cabeçalho do PDF, no e-mail e na consulta.</p></div>";
 }
+
+function materiaPrimaSectionHtml(d) {
+  var form = state.materiaPrimaForm;
+  var rev06 = areaEhRev06(d.area, d.planta);
+  var selecionadas = normalizeRawMaterials(d.materiasPrimas, d);
+  var catalogo = materiasPrimasDoReport(d);
+  var somenteLeitura = authEhGestor();
+  var html = "";
+  html += '<p class="small-dim" style="margin:0 0 .75rem">' +
+    (rev06
+      ? "Na Revestimento Externo (Rev. 06), são no máximo 5 tipos, um de cada neste report: " +
+        RAW_MATERIAL_TYPES_REV06.join(", ") +
+        ". Polipropileno / Polietileno é um tipo só — o produto diz qual dos dois. "
+      : "Nesta Planta/Área o tipo é livre e você pode cadastrar várias matérias-primas. ") +
+    "Cadastro manual salvo como o de projetos" +
+    (serverUrl() ? " e sincronizado com o servidor" : " neste aparelho") +
+    ", vinculado ao projeto e à Planta/Área. Troca de lote, fabricante ou data: cadastre a nova do mesmo tipo e marque ela neste report — a anterior fica no histórico e a troca aparece na Consulta e Análise.</p>";
+  html += '<p style="margin:0 0 .5rem;font-weight:600">Usadas neste report (' +
+    selecionadas.length + (rev06 ? " de até 5" : "") + ")</p>";
+  if (!selecionadas.length) {
+    html += '<div class="empty-box" style="margin-bottom:.75rem"><p style="margin:0;font-weight:500;color:var(--text)">Nenhuma matéria-prima marcada ainda</p>' +
+      '<p style="margin:.25rem 0 0;font-size:.9rem">Marque uma já cadastrada abaixo ou cadastre manualmente produto, lote, fabricante e as datas do controle interno.</p></div>';
+  } else {
+    html += selecionadas.map(function (m, i) {
+      return '<article class="card" style="margin:0 0 .5rem;padding:.7rem .85rem">' +
+        '<div class="row" style="justify-content:space-between;align-items:flex-start;gap:.75rem">' +
+        '<p style="margin:0"><strong>' + esc(m.tipo || "Matéria-prima") + "</strong>" +
+        (m.produto ? " — " + esc(m.produto) : "") + "</p>" +
+        (somenteLeitura ? "" :
+          '<button type="button" class="btn btn-sm" data-action="mp-remover-report" data-index="' + i + '">Desmarcar</button>') +
+        '</div><p class="small-dim" style="margin:.3rem 0 0">' +
+        esc(rawMaterialLine(m)) + "</p></article>";
+    }).join("");
+  }
+  html += '<p style="margin:.85rem 0 .5rem;font-weight:600">Cadastradas para este projeto / Planta/Área</p>';
+  if (!catalogo.length) {
+    html += '<p class="small-dim" style="margin:0 0 .75rem">Nenhuma cadastrada ainda para ' +
+      esc(d.projeto && d.projeto.trim() ? d.projeto.trim() : "este projeto") +
+      " · " + esc(plantaAreaCurta(d)) + ". Cadastre a primeira no formulário abaixo.</p>";
+  } else {
+    html += catalogo.map(function (m) {
+      var marcada = materiaPrimaSelecionada(d, m);
+      var apagar = state.confirmDeleteMateriaPrimaId === m.id
+        ? '<button type="button" class="btn btn-sm btn-danger-solid" data-action="mp-excluir-confirmar" data-id="' + m.id + '">Confirmar exclusão</button>' +
+          '<button type="button" class="btn btn-sm" data-action="mp-excluir-cancelar">Cancelar</button>'
+        : '<button type="button" class="btn btn-sm btn-danger" data-action="mp-excluir" data-id="' + m.id + '">' +
+          icon("trash", 15) + " Excluir cadastro</button>";
+      return '<article class="card" style="margin:0 0 .5rem;padding:.7rem .85rem">' +
+        '<label class="row" style="align-items:flex-start;gap:.6rem;cursor:pointer">' +
+        '<input type="checkbox" data-mp-select="' + m.id + '"' +
+        (marcada ? " checked" : "") + (somenteLeitura ? " disabled" : "") +
+        ' style="margin-top:.25rem" />' +
+        '<span><strong>' + esc(m.tipo || "Matéria-prima") + "</strong>" +
+        (m.produto ? " — " + esc(m.produto) : "") +
+        '<br><span class="small-dim">' + esc(rawMaterialLine(m)) +
+        (m.projeto ? " · Projeto: " + esc(m.projeto) : "") +
+        " · " + esc(m.planta_area || plantaAreaCurta(d)) +
+        (m.serverId ? " · no servidor" : " · só neste aparelho") +
+        "</span></span></label>" +
+        (somenteLeitura ? "" :
+          '<div class="row" style="gap:.5rem;flex-wrap:wrap;margin-top:.6rem">' +
+          '<button type="button" class="btn btn-sm" data-action="mp-editar" data-id="' + m.id + '">Editar / registrar troca</button>' +
+          apagar + "</div>") +
+        "</article>";
+    }).join("");
+  }
+  if (somenteLeitura) {
+    return html + '<p class="small-dim" style="margin:.5rem 0 0">Gestor consulta as matérias-primas, sem cadastrar ou editar.</p>';
+  }
+  var editando = form.id != null || form.serverId != null;
+  function campoTexto(id, rotulo, valor, placeholder) {
+    return '<div><label class="label" for="' + id + '">' + rotulo + '</label>' +
+      '<input class="input" id="' + id + '" autocomplete="off" placeholder="' +
+      esc(placeholder) + '" value="' + esc(valor) + '" /></div>';
+  }
+  function campoData(id, rotulo, valor) {
+    return '<div><label class="label" for="' + id + '">' + rotulo + '</label>' +
+      '<input class="input" id="' + id + '" type="date" value="' + esc(valor) + '" /></div>';
+  }
+  var tipoCampo;
+  if (rev06) {
+    var tipoAtual = canonicalRawMaterialType(form.tipo);
+    tipoCampo = '<div><label class="label" for="mp-tipo">Tipo</label>' +
+      '<select class="input" id="mp-tipo"><option value="">Selecione o tipo</option>' +
+      RAW_MATERIAL_TYPES_REV06.map(function (tipo) {
+        return '<option value="' + esc(tipo) + '"' +
+          (tipoAtual === tipo ? " selected" : "") + ">" + esc(tipo) + "</option>";
+      }).join("") + "</select></div>";
+  } else {
+    tipoCampo = campoTexto("mp-tipo", "Tipo", form.tipo,
+      "Ex.: tipo da matéria-prima nesta área");
+  }
+  html += '<div style="border-top:1px solid var(--border);margin-top:.85rem;padding-top:.85rem">' +
+    '<p style="margin:0 0 .6rem;font-weight:600">' +
+    (editando ? "Editar matéria-prima / registrar troca" : "Cadastrar matéria-prima manualmente") +
+    "</p>" +
+    '<p class="small-dim" style="margin:0 0 .75rem">Projeto: <strong style="color:var(--text)">' +
+    esc(d.projeto && d.projeto.trim() ? d.projeto.trim() : "preencha o projeto no cabeçalho (Editar)") +
+    "</strong> · Planta/Área: <strong style=\"color:var(--text)\">" +
+    esc(plantaAreaCurta(d)) + "</strong>. Ao salvar, ela já fica marcada como usada neste report." +
+    (editando ? " Se mudar produto, lote, fabricante ou datas, entra como novo cadastro do mesmo tipo (troca) e a anterior fica preservada." : "") +
+    "</p>" +
+    '<div class="grid3">' + tipoCampo +
+    campoTexto("mp-produto", "Produto", form.produto, "Nome do produto") +
+    campoTexto("mp-lote", "Lote", form.lote, "Lote") + "</div>" +
+    '<div class="grid3" style="margin-top:.6rem">' +
+    campoTexto("mp-fabricante", "Fabricante", form.fabricante, "Fabricante") +
+    campoData("mp-data-cadastro", "Data cadastrada no sistema interno", form.dataCadastroSistema) +
+    campoData("mp-data-inicio", "Início de uso / troca", form.dataInicioUso) + "</div>" +
+    '<div class="grid2" style="margin-top:.6rem">' +
+    campoData("mp-data-validade", "Validade (se houver)", form.dataValidade) +
+    campoTexto("mp-observacao", "Observação (opcional)", form.observacao, "Observação") +
+    "</div>" +
+    '<div class="row" style="gap:.5rem;flex-wrap:wrap;margin-top:.75rem">' +
+    '<button type="button" class="btn btn-primary" ' +
+    (state.materiaPrimaBusy ? "disabled " : "") + 'data-action="mp-salvar">' +
+    icon("save", 16) + " " +
+    (editando ? "Salvar / registrar troca" : "Cadastrar e usar neste report") +
+    "</button>" +
+    (editando ? '<button type="button" class="btn" data-action="mp-cancelar">Cancelar edição</button>' : "") +
+    (serverUrl()
+      ? '<button type="button" class="btn" ' + (state.materiaPrimaBusy ? "disabled " : "") +
+        'data-action="mp-sincronizar">Sincronizar com o servidor</button>'
+      : "") +
+    "</div>" +
+    (state.materiaPrimaMsg
+      ? '<p class="small-dim" style="margin:.6rem 0 0">' + esc(state.materiaPrimaMsg) + "</p>"
+      : "") +
+    "</div>";
+  return html;
+}
 function montarHtml(d) {
   var prefix = normalizeTubePrefix(d.tubePrefix);
   var html = '<div class="layout"><div class="stack">';
   if (state.isExample) {
     html += '<div class="example-box"><h2>Exemplo fictício</h2>' +
-      "<p>O formulário veio preenchido com dados inventados (verificador e Turno B fictícios, tubos 26 4 1001 a 26 4 1004, um com Etiquetas não conforme e um não acompanhado) só para você ver como fica — repare que no número do tubo o prefixo 26 4 já vem automático e você digita só o restante. Inclusive a seção 9, Fotos, onde você anexa as fotos do turno. Limpe para montar o report real do seu turno.</p>" +
+      "<p>O formulário veio preenchido com dados inventados (verificador e Turno B fictícios, tubos 26 4 1001 a 26 4 1004, um com Etiquetas não conforme e um não acompanhado) só para você ver como fica — repare que no número do tubo o prefixo 26 4 já vem automático e você digita só o restante. Inclusive a seção 2, Matéria-Prima, e a seção 10, Fotos, onde você anexa as fotos do turno. Limpe para montar o report real do seu turno.</p>" +
       '<button type="button" class="btn btn-primary" style="margin-top:.75rem" data-action="limpar-exemplo">' +
       icon("x", 16) + " Limpar exemplo e começar</button></div>";
   }
@@ -9017,7 +9871,7 @@ function montarHtml(d) {
   html += '<section class="card card-accent"><div class="row" style="gap:.5rem">' +
     '<span style="color:var(--accent)">' + icon("sparkles", 20) + "</span>" +
     '<h2 class="section-title">Começar pelas anotações brutas</h2></div>' +
-    '<p class="section-hint">Cole suas anotações do turno do jeito que estiverem. A organização é local, por palavras-chave simples e sem inventar números: ela sugere o preenchimento de cada seção para você revisar item a item. As verificações do posto você lança na seção 2.</p>' +
+    '<p class="section-hint">Cole suas anotações do turno do jeito que estiverem. A organização é local, por palavras-chave simples e sem inventar números: ela sugere o preenchimento de cada seção para você revisar item a item. As verificações do posto você lança na seção 3.</p>' +
     '<label class="label" style="margin-top:.75rem" for="notas">Anotações brutas do turno</label>' +
     '<textarea class="input" id="notas" rows="4" placeholder="Ex.: Verificação concluída conforme programado. Etiqueta fora do padrão no tubo 1002, segregado para retrabalho. Parada de 25 min por ajuste de equipamento. Sem incidentes. UIM registrado.">' +
     esc(state.notes) + "</textarea>" +
@@ -9086,7 +9940,11 @@ function montarHtml(d) {
     '<label class="sr-only" for="resumo">Resumo do turno</label>' +
     '<textarea class="input" id="resumo" data-bind="resumo" rows="3" placeholder="Ex.: Verificação concluída conforme programado, com uma ocorrência contida no turno.">' +
     esc(d.resumo) + "</textarea>");
-  /* 2 Verificações — um report por planta/área/posto/turno */
+  /* 2 Matéria-Prima */
+  html += sectionHtml("2", "Matéria-Prima", "var(--blue-247)",
+    "Matérias-primas utilizadas neste projeto/report: produto, lote, fabricante e datas do controle interno.",
+    "", materiaPrimaSectionHtml(d));
+  /* 3 Verificações — um report por planta/área/posto/turno */
   var posto = normalizarPosto(d.posto, d);
   var paAtual = plantaAreaDe(d);
   var travado = plantaAreaTravada();
@@ -9209,11 +10067,11 @@ function montarHtml(d) {
       '<button type="button" class="btn btn-sm" data-action="adicionar-varios-copiando">Adicionar copiando o último tubo</button>' +
       "</div></div>";
   }
-  html += sectionHtml("2", "Verificações realizadas — " + plantaAreaCurta(d) + " · " + posto, "var(--teal-315)", "",
+  html += sectionHtml("3", "Verificações realizadas — " + plantaAreaCurta(d) + " · " + posto, "var(--teal-315)", "",
     '<button type="button" class="help-btn" aria-expanded="' + state.showPostoHelp +
     '" aria-label="Ajuda: como preencher as verificações do posto" data-action="toggle-ajuda">' + icon("help", 20) + "</button>",
     verificacoes);
-  /* 3 Descrição do Posto */
+  /* 4 Descrição do Posto */
   var descricao = '<div class="row">' +
     '<button type="button" class="btn btn-green" data-action="gerar-descricao">' + icon("sparkles", 18) + " " +
     (d.descricaoPosto.trim() !== "" ? "Gerar novamente" : "Gerar descrição") + "</button>" +
@@ -9232,27 +10090,27 @@ function montarHtml(d) {
     '<textarea class="input" style="margin-top:.75rem" id="descricao-posto" data-bind="descricaoPosto" rows="5" ' +
     'placeholder="Preencha o report e toque em “Gerar descrição” — ou escreva a descrição aqui.">' + esc(d.descricaoPosto) + "</textarea>" +
     '<p class="small-dim" style="margin:.5rem 0 0">A descrição é montada neste aparelho, a partir do que você preencheu (sem o registro no UIM). Revise e edite o texto gerado antes de salvar. Preenchida, ela entra no e-mail e no PDF logo após as verificações realizadas; vazia, a seção não aparece.</p>';
-  html += sectionHtml("3", "Descrição do Posto", "var(--blue-247)",
+  html += sectionHtml("4", "Descrição do Posto", "var(--blue-247)",
     "Descrição geral da verificação no posto, gerada a partir do resumo, das verificações, ocorrências, paradas, segurança e pendências — sem o registro no UIM.",
     "", descricao);
-  /* 4 Ocorrências */
-  html += sectionHtml("4", "Ocorrências / não conformidades — " + plantaAreaCurta(d) + " · " + normalizarPosto(d.posto, d), "var(--danger)",
+  /* 5 Ocorrências */
+  html += sectionHtml("5", "Ocorrências / não conformidades — " + plantaAreaCurta(d) + " · " + normalizarPosto(d.posto, d), "var(--danger)",
     "Ocorrências deste posto neste turno: defeito ou desvio, quantidade afetada, disposição e nº da NC, se houver.", "",
     '<label class="sr-only" for="ocorrencias">Ocorrências e não conformidades</label>' +
     '<textarea class="input" id="ocorrencias" data-bind="ocorrencias" rows="3">' + esc(d.ocorrencias) + "</textarea>" +
     '<button type="button" class="chip" style="margin-top:.5rem" data-action="atalho-texto" data-field="ocorrencias" data-value="Sem ocorrências neste posto.">Sem ocorrências neste posto</button>');
-  /* 5 Paradas */
-  html += sectionHtml("5", "Paradas e impactos — " + plantaAreaCurta(d) + " · " + normalizarPosto(d.posto, d), "var(--warn)",
+  /* 6 Paradas */
+  html += sectionHtml("6", "Paradas e impactos — " + plantaAreaCurta(d) + " · " + normalizarPosto(d.posto, d), "var(--warn)",
     "Paradas deste posto neste turno: horário, duração, motivo e impacto na verificação.", "",
     '<label class="sr-only" for="paradas">Paradas e impactos</label>' +
     '<textarea class="input" id="paradas" data-bind="paradas" rows="3">' + esc(d.paradas) + "</textarea>" +
     '<button type="button" class="chip" style="margin-top:.5rem" data-action="atalho-texto" data-field="paradas" data-value="Sem paradas relevantes.">Sem paradas relevantes</button>');
-  /* 6 Segurança */
-  html += sectionHtml("6", "Segurança — " + plantaAreaCurta(d) + " · " + normalizarPosto(d.posto, d), "var(--ok)", "Segurança deste posto neste turno: incidente ou quase acidente, se houver.", "",
+  /* 7 Segurança */
+  html += sectionHtml("7", "Segurança — " + plantaAreaCurta(d) + " · " + normalizarPosto(d.posto, d), "var(--ok)", "Segurança deste posto neste turno: incidente ou quase acidente, se houver.", "",
     '<label class="sr-only" for="seguranca">Segurança</label>' +
     '<textarea class="input" id="seguranca" data-bind="seguranca" rows="2">' + esc(d.seguranca) + "</textarea>" +
     '<button type="button" class="chip" style="margin-top:.5rem" data-action="atalho-texto" data-field="seguranca" data-value="Sem incidentes.">Sem incidentes</button>');
-  /* 7 Pendências */
+  /* 8 Pendências */
   var pendenciasHtml = "<div>" + d.pendencias.map(function (p, index) {
     return '<div class="pendencia"><div class="row" style="justify-content:space-between">' +
       '<p class="cond" style="margin:0;font-size:1.15rem;font-weight:600;text-transform:uppercase;line-height:1">Pendência ' + (index + 1) + "</p>" +
@@ -9274,17 +10132,17 @@ function montarHtml(d) {
     '<div class="row" style="margin-top:.75rem">' +
     '<button type="button" class="btn" data-action="adicionar-pendencia">' + icon("plus", 16) + " Adicionar pendência</button>" +
     '<button type="button" class="chip" data-action="sem-pendencias">Sem pendências</button></div>';
-  html += sectionHtml("7", "Pendências / passagem de turno", "var(--purple-249)",
+  html += sectionHtml("8", "Pendências / passagem de turno", "var(--purple-249)",
     "O que fica para o próximo turno, com responsável e prazo.", "", pendenciasHtml);
-  /* 8 UIM */
-  html += sectionHtml("8", "Registro no UIM", "var(--blue-247)",
+  /* 9 UIM */
+  html += sectionHtml("9", "Registro no UIM", "var(--blue-247)",
     "Só a confirmação no e-mail; o registro em si é feito à parte, no sistema da fábrica.", "",
     '<div class="uim-grid" role="group" aria-label="Registro no UIM">' +
     '<button type="button" class="uim-btn' + (d.uim ? " uim-on-ok" : "") + '" aria-pressed="' + d.uim +
     '" data-action="uim" data-value="1">' + icon("check", 17) + " Realizado</button>" +
     '<button type="button" class="uim-btn' + (!d.uim ? " uim-on-warn" : "") + '" aria-pressed="' + (!d.uim) +
     '" data-action="uim" data-value="0">' + icon("x", 17) + " Não realizado</button></div>");
-  /* 9 Fotos */
+  /* 10 Fotos */
   var ncOptions = fotoAssociacaoOptions(d);
   var fotosHtml = '<div class="grid2">' +
     '<label class="btn btn-primary" for="foto-camera" style="padding:.8rem .75rem;cursor:pointer' +
@@ -9333,7 +10191,7 @@ function montarHtml(d) {
         formatBytes(foto.sizeBytes || 0) + " · salve o report para guardar neste aparelho</p></div></li>";
     }).join("") + "</ul>";
   }
-  html += sectionHtml("9", "Fotos — " + plantaAreaCurta(d) + " · " + normalizarPosto(d.posto, d), "var(--magenta-293)",
+  html += sectionHtml("10", "Fotos — " + plantaAreaCurta(d) + " · " + normalizarPosto(d.posto, d), "var(--magenta-293)",
     "Anexe até " + MAX_FOTOS + " fotos deste posto — por exemplo, da não conformidade. Elas entram na seção Fotos do PDF identificando o posto, com legenda, e ficam salvas junto do report no histórico deste aparelho.",
     "", fotosHtml);
   html += serverPanelHtml(d);
@@ -9419,6 +10277,7 @@ function historicoHtml() {
       report.senderName.toLowerCase().indexOf(query) !== -1 ||
       (report.projeto || "").toLowerCase().indexOf(query) !== -1 ||
       (report.cliente || "").toLowerCase().indexOf(query) !== -1 ||
+      rawMaterialLines(report).join(" ").toLowerCase().indexOf(query) !== -1 ||
       report.shiftLetter.toLowerCase().indexOf(query) !== -1 ||
       formatDate(report.reportDate).indexOf(query) !== -1;
     var matchesShift = state.historyShift === "" || report.shiftLetter.trim() === state.historyShift;
@@ -9447,7 +10306,7 @@ function historicoHtml() {
     '<div style="position:relative"><span style="position:absolute;left:.7rem;top:50%;transform:translateY(-50%);color:var(--dim)">' +
     icon("search", 17) + "</span>" +
     '<input class="input" style="padding-left:2.3rem" id="busca-historico" type="search" ' +
-    'placeholder="Planta/Área, posto, verificador, projeto, cliente, turno ou data" value="' + esc(state.historyQuery) + '" /></div></div>' +
+    'placeholder="Planta/Área, posto, verificador, projeto, cliente, matéria-prima, lote, turno ou data" value="' + esc(state.historyQuery) + '" /></div></div>' +
     '<div><label class="label" for="filtro-posto">Filtrar por posto</label>' +
     '<select class="input" id="filtro-posto"><option value="">Todos os postos</option>' +
     (function () {
@@ -9557,6 +10416,9 @@ function historicoHtml() {
         (projetoLinha(report)
           ? '<p class="small-dim" style="margin:.35rem 0 0">' + esc(projetoLinha(report)) + "</p>" : "") +
         '<p class="hist-resumo">' + esc(report.resumo.trim() || "Sem resumo registrado.") + "</p>" +
+        (rawMaterialLines(report).length
+          ? '<p class="small-dim" style="margin:.35rem 0 0"><strong>Matéria-Prima:</strong> ' +
+            esc(rawMaterialLines(report).join("; ")) + "</p>" : "") +
         (valoresHist.length
           ? '<p class="small-dim" style="margin:.35rem 0 0">Valores: ' +
             esc(valoresHist.join("; ")) + "</p>" : "") +
@@ -9661,7 +10523,7 @@ function render() {
       ? " open" : "") + '><summary>' + icon("help", 16) +
     " Sobre " + icon("chevDown", 15) + "</summary>" +
     '<div class="sobre-box"><p class="eyebrow" style="font-size:1.05rem">Sobre o DPV · versão ' + DPV_VERSAO + (state.serverVersion ? " · servidor " + esc(state.serverVersion) : "") + '</p>' +
-    '<p style="margin:.4rem 0 0">Sistema criado e desenvolvido por Gustavo Thomazzo na Verificação e Controle para digitalizar o processo de verificação da equipe — flash report por posto, não conformidades e análise. Foi testada em uso real nos turnos dele.</p>' +
+    '<p style="margin:.4rem 0 0">Sistema criado e desenvolvido por Gustavo Thomazzo na Verificação e Controle para digitalizar o processo de verificação da equipe — flash report por posto, matérias-primas do projeto, não conformidades e análise. Foi testada em uso real nos turnos dele.</p>' +
     '<p style="margin:.6rem 0 0">Sem servidor configurado, funciona sem conta, direto no navegador. Com o servidor da qualidade, o login da equipe é obrigatório e cada pessoa entra com seu usuário. Cada verificador monta o report, copia o texto do e-mail, gera o PDF e envia pelo próprio e-mail corporativo para Felipe Cunha, Raul Wolf Rego e Carlos Henrique Monteiro. O histórico fica salvo no aparelho de quem usa; com o servidor da qualidade configurado abaixo, o report também é gravado no banco da equipe. O registro no UIM continua sendo feito à parte, no sistema da fábrica.</p>' +
     '<p style="margin:.6rem 0 0">Sem IA e sem chamadas externas: as sugestões das anotações são regras locais nesta página, e os dados ficam neste aparelho ou no servidor da qualidade.</p>' +
     serverConfigHtml() + contaHtml() + plantasAreasSobreHtml() +
@@ -9754,6 +10616,7 @@ function updateDerived() {
 function draftHasContent(d) {
   return d.resumo.trim() !== "" || d.ocorrencias.trim() !== "" || d.paradas.trim() !== "" ||
     d.seguranca.trim() !== "" || d.descricaoPosto.trim() !== "" || d.fotos.length > 0 ||
+    normalizeRawMaterials(d.materiasPrimas, d).length > 0 ||
     resumirParametros(d.parametros).preenchidos > 0 ||
     d.tubos.some(tuboRelevante) ||
     d.pendencias.some(function (p) { return p.texto.trim() !== ""; });
@@ -10682,6 +11545,10 @@ document.addEventListener("click", function (event) {
     }
     if (state.tab === "projeto" && serverUrl()) {
       syncProjects(true).then(function () { render(); });
+      syncRawMaterials(true).then(function () { render(); });
+    }
+    if (state.tab === "novo" && serverUrl()) {
+      syncRawMaterials(true).then(function () { render(); });
     }
     if (state.tab === "historico" && serverUrl()) {
       flushNcQueue(true);
@@ -10820,6 +11687,51 @@ document.addEventListener("click", function (event) {
       carregarConsolidadoServidor(true);
     });
     else carregarConsolidadoServidor(true);
+  } else if (action === "mp-salvar") {
+    salvarMateriaPrimaCadastro();
+  } else if (action === "mp-cancelar") {
+    limparMateriaPrimaForm();
+    state.materiaPrimaMsg = "";
+    render();
+  } else if (action === "mp-sincronizar") {
+    syncRawMaterials(false);
+  } else if (action === "mp-remover-report") {
+    var mpIndex = Number(el.getAttribute("data-index"));
+    var mpSelecionadas = normalizeRawMaterials(d.materiasPrimas, d);
+    if (mpSelecionadas[mpIndex]) {
+      selecionarMateriaPrima(mpSelecionadas[mpIndex], false);
+      state.isExample = false;
+      autosaveDraft();
+      render();
+    }
+  } else if (action === "mp-editar" || action === "mp-excluir" ||
+             action === "mp-excluir-confirmar") {
+    var mpId = Number(el.getAttribute("data-id"));
+    var mpAchada = null;
+    localRawMaterials.forEach(function (item) {
+      if (item.id === mpId) mpAchada = item;
+    });
+    if (!mpAchada) return;
+    if (action === "mp-editar") {
+      state.materiaPrimaForm = { id: mpAchada.id,
+        serverId: mpAchada.serverId, clientId: mpAchada.clientId,
+        tipo: mpAchada.tipo, produto: mpAchada.produto,
+        lote: mpAchada.lote, fabricante: mpAchada.fabricante,
+        dataCadastroSistema: mpAchada.dataCadastroSistema,
+        dataInicioUso: mpAchada.dataInicioUso,
+        dataValidade: mpAchada.dataValidade,
+        observacao: mpAchada.observacao };
+      state.materiaPrimaMsg = "";
+      render();
+    } else if (action === "mp-excluir") {
+      state.confirmDeleteMateriaPrimaId = mpId;
+      render();
+    } else {
+      excluirMateriaPrimaCadastro(mpId);
+    }
+  } else if (action === "mp-excluir-cancelar") {
+    state.confirmDeleteMateriaPrimaId = null;
+    render();
   } else if (action === "projeto-salvar") {
     salvarProjetoCadastro();
   } else if (action === "projeto-cancelar") {
@@ -10926,7 +11838,7 @@ document.addEventListener("click", function (event) {
     state.notesError = "";
     state.suggestion = organizeNotes(state.notes.trim());
     state.applied = {};
-    setNotice("Sugestão local pronta. Revise item a item e aplique só o que estiver certo — nada foi inventado, e as verificações do posto você lança na seção 2.");
+    setNotice("Sugestão local pronta. Revise item a item e aplique só o que estiver certo — nada foi inventado, e as verificações do posto você lança na seção 3.");
   } else if (action === "aplicar-sugestao") {
     var key = el.getAttribute("data-key");
     var s = state.suggestion;
@@ -11400,6 +12312,15 @@ document.addEventListener("input", function (event) {
   if (el.id === "projeto-nome") { state.projetoForm.projeto = el.value; return; }
   if (el.id === "projeto-cliente") { state.projetoForm.cliente = el.value; return; }
   if (el.id === "projeto-dimensoes") { state.projetoForm.dimensoesNominais = el.value; return; }
+  var mpCampos = { "mp-tipo": "tipo", "mp-produto": "produto",
+    "mp-lote": "lote", "mp-fabricante": "fabricante",
+    "mp-data-cadastro": "dataCadastroSistema",
+    "mp-data-inicio": "dataInicioUso", "mp-data-validade": "dataValidade",
+    "mp-observacao": "observacao" };
+  if (mpCampos[el.id]) {
+    state.materiaPrimaForm[mpCampos[el.id]] = el.value;
+    return;
+  }
   if (el.id === "notas") {
     state.notes = el.value;
     if (state.notesError) { state.notesError = ""; }
@@ -11531,6 +12452,33 @@ document.addEventListener("input", function (event) {
 document.addEventListener("change", function (event) {
   var el = event.target;
   var d = state.draft;
+  if (el.hasAttribute && el.hasAttribute("data-mp-select")) {
+    var mpSelId = Number(el.getAttribute("data-mp-select"));
+    var mpSel = null;
+    localRawMaterials.forEach(function (item) {
+      if (item.id === mpSelId) mpSel = item;
+    });
+    if (mpSel) {
+      if (selecionarMateriaPrima(mpSel, !!el.checked)) {
+        state.isExample = false;
+        state.materiaPrimaMsg = el.checked
+          ? "Matéria-prima marcada como usada neste report."
+          : "Matéria-prima desmarcada neste report; o cadastro continua salvo.";
+      }
+      autosaveDraft();
+      render();
+    }
+    return;
+  }
+  var mpCamposChange = { "mp-tipo": "tipo", "mp-produto": "produto",
+    "mp-lote": "lote", "mp-fabricante": "fabricante",
+    "mp-data-cadastro": "dataCadastroSistema",
+    "mp-data-inicio": "dataInicioUso", "mp-data-validade": "dataValidade",
+    "mp-observacao": "observacao" };
+  if (mpCamposChange[el.id]) {
+    state.materiaPrimaForm[mpCamposChange[el.id]] = el.value;
+    return;
+  }
   if (el.id === "auth-classificacao") {
     state.authForm.classificacao = el.value;
     if (el.value === "administrador") {
