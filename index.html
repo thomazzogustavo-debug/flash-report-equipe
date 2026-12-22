@@ -4,6 +4,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
     <link rel="icon" href="data:," />
     <title>DPV — Digitalização do Processo de Verificação</title>
     <!--
@@ -311,6 +314,8 @@
 /* O serviço (servico.py), ao servir esta página, troca o valor abaixo
    para "mesma-origem": servidor pré-configurado, sem digitar endereço. */
 window.__FLASH_REPORT_SERVIDOR__ = "";
+window.__DPV_VERSAO_SERVIDOR__ = "";
+var DPV_VERSAO = "2026.12.22.2";
 /* ================= Constantes dos postos =================
    Cada posto tem seu checklist próprio, com nome limpo na tela (sem
    selo). Todo item pode ser marcado "Não Aplicável"
@@ -4282,6 +4287,7 @@ var state = {
   /* Login da equipe: só quando há servidor configurado. Sem servidor
      (GitHub/arquivo), continua sem conta, só neste aparelho. */
   authChecked: false, authUser: null, precisaPrimeiroAcesso: false,
+  serverVersion: window.__DPV_VERSAO_SERVIDOR__ || "",
   authBusy: false, authErro: "", authMsg: "",
   authForm: { nome: "Gustavo Thomazzo", usuario: "gustavo", senha: "",
     confirmar: "", classificacao: "administrador",
@@ -4386,6 +4392,33 @@ function serverUrl() {
   var url = String(prefs.serverUrl || "").trim().replace(/\/+$/, "");
   if (url && !/^https?:\/\//i.test(url)) url = "http://" + url;
   return url;
+}
+function servidorAntigoMensagem(versaoServidor) {
+  return "Servidor antigo rodando: página versão " + DPV_VERSAO +
+    ", servidor versão " + (versaoServidor || "não informada (antigo)") +
+    ". Nada foi apagado. Feche TODAS as janelas antigas do DPV, " +
+    "copie o ZIP novo por cima da pasta mantendo .venv, " +
+    "flash_report.db e fotos/, rode o iniciar.bat novo, feche a aba " +
+    "antiga do navegador e abra http://localhost:8765 de novo.";
+}
+function verificarVersaoServidor() {
+  if (!serverUrl()) return Promise.resolve(DPV_VERSAO);
+  return fetchWithTimeout(serverUrl() + "/saude", {}, 8000)
+    .then(function (r) {
+      return r.json().catch(function () { return {}; });
+    }).then(function (data) {
+      state.serverVersion = data.versao || "";
+      if (state.serverVersion !== DPV_VERSAO) {
+        throw new Error(servidorAntigoMensagem(state.serverVersion));
+      }
+      return state.serverVersion;
+    }).catch(function (erro) {
+      if (/Servidor antigo rodando/.test(erro.message || "")) throw erro;
+      throw new Error("Não consegui conferir a versão do servidor em " +
+        serverUrl() + "/saude (" + erro.message + "). Feche as janelas " +
+        "antigas do DPV, rode o iniciar.bat novo e abra " +
+        "http://localhost:8765 de novo. Nada foi apagado.");
+    });
 }
 function serverQueue() {
   var q = lsGet(LS_QUEUE);
@@ -4492,6 +4525,7 @@ function fetchWithTimeout(url, options, ms) {
   options = options || {};
   /* Cookie de sessão do DPV (login da equipe no servidor). */
   if (!options.credentials) options.credentials = "include";
+  if (!options.cache) options.cache = "no-store";
   if (typeof AbortController === "function") {
     var controller = new AbortController();
     options.signal = controller.signal;
@@ -4732,6 +4766,10 @@ function verificarAuth() {
   return authJson(serverUrl() + "/auth/status", {})
     .then(function (data) {
       state.authChecked = true;
+      state.serverVersion = data.versao || "";
+      if (state.serverVersion !== DPV_VERSAO) {
+        state.authErro = servidorAntigoMensagem(state.serverVersion);
+      }
       state.precisaPrimeiroAcesso = !!data.precisa_primeiro_acesso;
       state.authUser = data.usuario || null;
       /* Entrar/recarregar abre Montar Report (gestor: Consulta).
@@ -4784,7 +4822,10 @@ function authEntrar(primeiro) {
         confirmar_sem_administrador: !!f.confirmarSemAdmin }
     : { usuario: f.usuario, senha: f.senha };
   authPost(primeiro ? "/auth/primeiro-acesso" : "/auth/login", corpo)
-    .then(function (data) { authDepoisLogin(data.usuario, data.mensagem); })
+    .then(function (data) {
+        state.serverVersion = data.versao || state.serverVersion;
+        authDepoisLogin(data.usuario, data.mensagem);
+      })
     .catch(function (erro) {
       state.authBusy = false;
       state.authErro = erro.message;
@@ -4908,7 +4949,7 @@ function campoAuth(id, rotulo, tipo, valor, autocomplete) {
 function loginHtml() {
   var primeiro = state.precisaPrimeiroAcesso;
   var f = state.authForm;
-  var inner = '<p class="eyebrow">DPV — Digitalização do Processo de Verificação</p>' +
+  var inner = '<p class="eyebrow">DPV — Digitalização do Processo de Verificação · versão " + DPV_VERSAO + "</p>' +
     '<h1 class="title">' + (primeiro ? "Primeiro acesso" : "Entrar no DPV") + "</h1>" +
     '<p class="subline">' + (primeiro
       ? "Crie o primeiro usuário com a classificação e a senha que você definir agora. Não existe senha padrão; guarde essa senha. Por segurança, o recomendado é Administrador."
@@ -5036,7 +5077,9 @@ function zerarHistorico() {
       "Projetos, Planta/Área, postos e preferências mantidos.");
     return;
   }
-  authPost("/admin/zerar-historico", { confirmacao: "ZERAR" })
+  verificarVersaoServidor().then(function () {
+    return authPost("/admin/zerar-historico", { confirmacao: "ZERAR" });
+  })
     .then(function (data) {
       concluir((data && data.mensagem) ||
         "Histórico e análise zerados no servidor e neste aparelho.");
@@ -9293,7 +9336,7 @@ function render() {
     ? "Turno " + d.shiftLetter + " · " + d.startTime + "–" + d.endTime
     : "Flash report da equipe";
   var html = '<main class="wrap"><div class="head-row"><div>' +
-    '<p class="eyebrow">DPV — Digitalização do Processo de Verificação</p>' +
+    '<p class="eyebrow">DPV — Digitalização do Processo de Verificação · versão " + DPV_VERSAO + "</p>' +
     '<h1 class="title" id="page-title">' + esc(title) + "</h1>" +
     '<p class="subline" id="page-subline">' + esc(formatDate(d.reportDate)) +
     " · " + esc(plantaAreaCurta(d)) + " · " +
@@ -9329,6 +9372,11 @@ function render() {
     }
   }
   if (state.notice) html += '<p class="notice" role="status">' + esc(state.notice) + "</p>";
+  if (serverUrl() && state.authChecked &&
+      state.serverVersion !== DPV_VERSAO) {
+    html += '<p class="error-box" role="alert">' +
+      esc(servidorAntigoMensagem(state.serverVersion)) + "</p>";
+  }
   html += authEhGestor() ? consultaHtml()
     : state.tab === "historico" ? historicoHtml()
     : state.tab === "consulta" ? consultaHtml()
@@ -9336,12 +9384,12 @@ function render() {
     : state.tab === "usuarios" && authEhAdmin() ? usuariosHtml()
     : state.tab === "nc" ? ncHtml() : montarHtml(d);
   html += '<footer class="credit"><div class="credit-row">' +
-    '<p class="credit-text">DPV — Digitalização do Processo de Verificação — criado e desenvolvido por <strong>Gustavo Thomazzo</strong>, Verificação e Controle</p>' +
+    '<p class="credit-text">DPV — Digitalização do Processo de Verificação — criado e desenvolvido por <strong>Gustavo Thomazzo</strong>, Verificação e Controle · versão ' + DPV_VERSAO + '</p>' +
     '<details class="sobre" id="sobre-details"' +
     ((state.sobreAberto || state.zerarAbertoEm === "sobre")
       ? " open" : "") + '><summary>' + icon("help", 16) +
     " Sobre " + icon("chevDown", 15) + "</summary>" +
-    '<div class="sobre-box"><p class="eyebrow" style="font-size:1.05rem">Sobre o DPV</p>' +
+    '<div class="sobre-box"><p class="eyebrow" style="font-size:1.05rem">Sobre o DPV · versão ' + DPV_VERSAO + (state.serverVersion ? " · servidor " + esc(state.serverVersion) : "") + '</p>' +
     '<p style="margin:.4rem 0 0">Sistema criado e desenvolvido por Gustavo Thomazzo na Verificação e Controle para digitalizar o processo de verificação da equipe — flash report por posto, não conformidades e análise. Foi testada em uso real nos turnos dele.</p>' +
     '<p style="margin:.6rem 0 0">Sem servidor configurado, funciona sem conta, direto no navegador. Com o servidor da qualidade, o login da equipe é obrigatório e cada pessoa entra com seu usuário. Cada verificador monta o report, copia o texto do e-mail, gera o PDF e envia pelo próprio e-mail corporativo para Felipe Cunha, Raul Wolf Rego e Carlos Henrique Monteiro. O histórico fica salvo no aparelho de quem usa; com o servidor da qualidade configurado abaixo, o report também é gravado no banco da equipe. O registro no UIM continua sendo feito à parte, no sistema da fábrica.</p>' +
     '<p style="margin:.6rem 0 0">Sem IA e sem chamadas externas: as sugestões das anotações são regras locais nesta página, e os dados ficam neste aparelho ou no servidor da qualidade.</p>' +
