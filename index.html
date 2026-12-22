@@ -470,6 +470,58 @@ function horarioVerificacaoTexto(d) {
   if (fim) return "Fim da verificação: " + fim;
   return "";
 }
+/* Horário da verificação automático: o início é capturado na
+   primeira interação relevante ao montar o report (posto, tubo ou
+   parâmetro) e o término é a hora do Salvar final. Rascunho
+   (autosave) não fecha o término. Report antigo sem horário não
+   ganha início inventado. Com servidor, verificador não edita os
+   campos; administrador corrige com motivo e auditoria. Sem
+   servidor, a correção manual fica marcada como manual e o
+   salvamento a respeita. */
+function horaAgoraVerificacao() {
+  var agora = new Date();
+  function pad(n) { return String(n).padStart(2, "0"); }
+  return pad(agora.getHours()) + ":" + pad(agora.getMinutes());
+}
+function horariosVerificacaoEditaveis() {
+  return !serverUrl() || authEhAdmin();
+}
+function atualizarCamposHorarioVerificacao() {
+  var d = state.draft || {};
+  [["verificacao-inicio", d.verificationStartTime],
+   ["verificacao-fim", d.verificationEndTime]].forEach(function (par) {
+    var campo = document.getElementById(par[0]);
+    if (campo && document.activeElement !== campo) {
+      campo.value = par[1] || "";
+    }
+  });
+  var summary = document.getElementById("header-summary");
+  if (summary && state.draft) summary.innerHTML = headerSummary(d);
+}
+function registrarInteracaoVerificacao() {
+  if (state.isExample || !state.draft) return false;
+  var d = state.draft;
+  var mudou = false;
+  if (!String(d.verificationStartTime || "").trim()) {
+    d.verificationStartTime = horaAgoraVerificacao();
+    d.verificationStartOrigin = "automatico";
+    d.verificationStartManualEdit = false;
+    mudou = true;
+  }
+  /* Reabriu/editou depois de salvo: a verificação voltou a estar
+     em andamento, então o término antigo sai da tela e o novo
+     salvamento grava o término novo (auditoria antes/depois). */
+  if (String(d.verificationEndTime || "").trim() &&
+      !d.verificationEndManualEdit &&
+      !state.verificacaoEditadaAposSalvar) {
+    d.verificationEndTime = "";
+    d.verificationEndOrigin = "";
+    mudou = true;
+  }
+  state.verificacaoEditadaAposSalvar = true;
+  if (mudou) atualizarCamposHorarioVerificacao();
+  return mudou;
+}
 /* Planta/Área é um campo só (planta é a área): valores de fábrica
    "Revestimento Externo (Rev. 06)" (8 postos) e "Retrabalho
    Sakarya" (posto único Inspeção, checklist da Saída). Cadastro
@@ -1352,8 +1404,12 @@ function blankDraft(prefs) {
     shiftLetter: prefs.shiftLetter || "",
     startTime: prefs.startTime || "",
     endTime: prefs.endTime || "",
-    verificationStartTime: prefs.verificationStartTime || "",
-    verificationEndTime: prefs.verificationEndTime || "",
+    verificationStartTime: "",
+    verificationEndTime: "",
+    verificationStartOrigin: "",
+    verificationEndOrigin: "",
+    verificationStartManualEdit: false,
+    verificationEndManualEdit: false,
     recipients: DEFAULT_RECIPIENTS,
     senderName: prefs.senderName || "",
     senderRole: prefs.senderRole || "Verificação e Controle",
@@ -1398,6 +1454,8 @@ function exampleDraft() {
     posto: POSTO_PADRAO });
   d.shiftLetter = "B"; d.startTime = "19:00"; d.endTime = "07:00";
   d.verificationStartTime = "19:20"; d.verificationEndTime = "23:40";
+  d.verificationStartOrigin = "manual";
+  d.verificationEndOrigin = "manual";
   d.senderName = "Verificador (exemplo fictício)";
   d.projeto = "Projeto Exemplo (fictício)";
   d.cliente = "Cliente Exemplo";
@@ -1437,6 +1495,12 @@ function normalizeDraft(raw) {
     raw.verification_start || raw.inicio_verificacao || "";
   d.verificationEndTime = raw.verificationEndTime ||
     raw.verification_end || raw.fim_verificacao || "";
+  d.verificationStartOrigin = raw.verificationStartOrigin ||
+    raw.verification_start_origin || "";
+  d.verificationEndOrigin = raw.verificationEndOrigin ||
+    raw.verification_end_origin || "";
+  d.verificationStartManualEdit = !!raw.verificationStartManualEdit;
+  d.verificationEndManualEdit = !!raw.verificationEndManualEdit;
   d.recipients = DEFAULT_RECIPIENTS;
   d.senderName = raw.senderName || "";
   d.senderRole = raw.senderRole || "Verificação e Controle";
@@ -4147,7 +4211,7 @@ var state = {
   serverBusy: false,
   serverMsg: "",
   confirmDeleteId: null,
-  confirmNew: false,
+  confirmNew: false, verificacaoEditadaAposSalvar: false,
   consultaDe: "", consultaAte: "", consultaTurno: "",
   consultaVerificador: "", consultaStatus: "", consultaProjeto: "",
   consultaPosto: "", consultaPlantaArea: "",
@@ -4322,6 +4386,8 @@ function reportToServer(d, status) {
       shiftLetter: d.shiftLetter, startTime: d.startTime, endTime: d.endTime,
       verificationStartTime: d.verificationStartTime || "",
       verificationEndTime: d.verificationEndTime || "",
+      verificationStartOrigin: d.verificationStartOrigin || "",
+      verificationEndOrigin: d.verificationEndOrigin || "",
       senderRole: d.senderRole, projeto: d.projeto || "",
       cliente: d.cliente || "", dimensoesNominais: d.dimensoesNominais || "",
       /* Um report por planta/área/posto/turno, com snapshot do
@@ -4408,6 +4474,19 @@ function markServerSaved(clientId, serverId, savedAt, verificador, data) {
       if (Array.isArray(data.auditoria)) r.auditoria = auditoriaDe(data);
       r.corrigido_por_admin = corrigidoPorAdmin(data);
       r.ultima_correcao_admin = ultimaCorrecaoAdmin(data);
+      if (data.verification_start != null) {
+        r.verificationStartTime = data.verification_start || "";
+      }
+      if (data.verification_end != null) {
+        r.verificationEndTime = data.verification_end || "";
+      }
+      if (data.verification_start_origin != null) {
+        r.verificationStartOrigin =
+          data.verification_start_origin || "";
+      }
+      if (data.verification_end_origin != null) {
+        r.verificationEndOrigin = data.verification_end_origin || "";
+      }
       if (data.planta_area) {
         r.planta_area = data.planta_area;
         r.planta = data.planta_area; r.area = data.planta_area;
@@ -7525,6 +7604,8 @@ function reportServidorParaDraft(r) {
     startTime: r.start || "", endTime: r.end || "",
     verificationStartTime: r.verification_start || "",
     verificationEndTime: r.verification_end || "",
+    verificationStartOrigin: r.verification_start_origin || "",
+    verificationEndOrigin: r.verification_end_origin || "",
     senderName: r.verifier || r.verificador || "",
     senderRole: r.sector || "Verificação e Controle",
     projeto: r.project || "", cliente: r.client || "",
@@ -8434,11 +8515,23 @@ function montarHtml(d) {
       '<div><label class="label" for="fim">Fim do turno</label>' +
       '<input class="input" id="fim" type="time" data-bind="endTime" value="' + esc(d.endTime) + '" /></div></div>' +
       '<div class="grid2" style="margin-top:.75rem">' +
-      '<div><label class="label" for="verificacao-inicio">Início da verificação</label>' +
-      '<input class="input" id="verificacao-inicio" type="time" data-bind="verificationStartTime" value="' + esc(d.verificationStartTime || "") + '" /></div>' +
-      '<div><label class="label" for="verificacao-fim">Fim da verificação</label>' +
-      '<input class="input" id="verificacao-fim" type="time" data-bind="verificationEndTime" value="' + esc(d.verificationEndTime || "") + '" /></div></div>' +
-      '<p class="small-dim" style="margin:.4rem 0 0">Horário em que a verificação foi realizada, separado do horário do turno. Entra no PDF e no e-mail quando preenchido.</p>' +
+      '<div><label class="label" for="verificacao-inicio">Início da verificação (automático)</label>' +
+      '<input class="input" id="verificacao-inicio" type="time" data-bind="verificationStartTime" ' +
+      (horariosVerificacaoEditaveis() ? "" :
+        'readonly aria-readonly="true" title="Capturado automaticamente na primeira verificação lançada" ') +
+      'value="' + esc(d.verificationStartTime || "") + '" /></div>' +
+      '<div><label class="label" for="verificacao-fim">Fim da verificação (automático)</label>' +
+      '<input class="input" id="verificacao-fim" type="time" data-bind="verificationEndTime" ' +
+      (horariosVerificacaoEditaveis() ? "" :
+        'readonly aria-readonly="true" title="Gravado automaticamente ao salvar" ') +
+      'value="' + esc(d.verificationEndTime || "") + '" /></div></div>' +
+      '<p class="small-dim" style="margin:.4rem 0 0">Automático e separado do horário do turno: o início é capturado na primeira verificação lançada no posto e o fim, ao tocar em Salvar. Entra no PDF, no e-mail, na consulta e na planilha.' +
+      (serverUrl() && state.authUser
+        ? (authEhAdmin()
+          ? " Administrador pode corrigir os horários; a correção pede motivo e fica na auditoria."
+          : " Verificador não edita esses horários.")
+        : " Sem servidor, você pode corrigir manualmente se precisar.") +
+      "</p>" +
       '<div style="margin-top:.75rem"><span class="label">Destinatários</span>' +
       '<p style="margin:0;font-weight:500">' + esc(DEFAULT_RECIPIENTS.replace(/; /g, " · ")) + "</p></div>" +
       '<div class="grid2" style="margin-top:.75rem">' +
@@ -9105,6 +9198,7 @@ function requestPlantaAreaChange(planta, area) {
   var preenchido = draftPostoPreenchido(d);
   if (state.isExample || (preenchido.tubos === 0 &&
       preenchido.parametros === 0 && preenchido.fotos === 0)) {
+    registrarInteracaoVerificacao();
     aplicarTrocaPlantaArea(d, destino.planta, destino.area,
       destino.plant_id, destino.area_id, d.posto);
     state.confirmAreaChange = null;
@@ -9124,6 +9218,7 @@ function requestPlantaAreaChange(planta, area) {
 function confirmPlantaAreaChange() {
   var destino = state.confirmAreaChange;
   if (!destino) return;
+  registrarInteracaoVerificacao();
   aplicarTrocaPlantaArea(state.draft, destino.planta, destino.area,
     destino.plant_id, destino.area_id, state.draft.posto);
   state.confirmAreaChange = null;
@@ -9146,6 +9241,7 @@ function requestPostoChange(novoPosto) {
   }
   var preenchido = draftPostoPreenchido(d);
   if (preenchido.tubos === 0 && preenchido.parametros === 0 && preenchido.fotos === 0) {
+    registrarInteracaoVerificacao();
     aplicarTrocaPosto(d, novoPosto);
     state.confirmPostoChange = null;
     state.expanded = new Set(ehExtrusora(novoPosto, state.draft) ? [] : [0]);
@@ -9162,6 +9258,7 @@ function requestPostoChange(novoPosto) {
 function confirmPostoChange() {
   var novoPosto = state.confirmPostoChange;
   if (!novoPosto) return;
+  registrarInteracaoVerificacao();
   aplicarTrocaPosto(state.draft, novoPosto);
   state.confirmPostoChange = null;
   state.expanded = new Set(ehExtrusora(novoPosto, state.draft) ? [] : [0]);
@@ -9172,6 +9269,7 @@ function confirmPostoChange() {
   autosaveDraft();
 }
 function startBlank() {
+  state.verificacaoEditadaAposSalvar = false;
   state.draft = blankDraft(prefs);
   state.isExample = false;
   aplicarNomeCadastro(true);
@@ -9408,6 +9506,16 @@ function saveLocal() {
     if (duplicado) vincularDuplicado(d, tubo);
   });
   var toSave = normalizeDraft(clone(d));
+  /* Finalizou e salvou = término da verificação. Correção manual
+     (administrador/sem servidor) é respeitada; rascunho/autosave
+     nunca passa por aqui e não fecha o término. */
+  if (!d.verificationEndManualEdit ||
+      !String(d.verificationEndTime || "").trim()) {
+    toSave.verificationEndTime = horaAgoraVerificacao();
+    toSave.verificationEndOrigin = "automatico";
+  }
+  toSave.verificationStartManualEdit = false;
+  toSave.verificationEndManualEdit = false;
   toSave.tubos = completedTubos(d).filter(tuboRelevante);
   if (!ehExtrusora(toSave) && toSave.tubos.length === 0) {
     toSave.tubos = [blankTubo("", toSave.posto, toSave)];
@@ -9439,6 +9547,13 @@ function saveLocal() {
   state.draft.id = toSave.id;
   state.draft.serverId = toSave.serverId;
   state.draft.serverSavedAt = toSave.serverSavedAt;
+  state.draft.verificationStartTime = toSave.verificationStartTime;
+  state.draft.verificationEndTime = toSave.verificationEndTime;
+  state.draft.verificationStartOrigin = toSave.verificationStartOrigin;
+  state.draft.verificationEndOrigin = toSave.verificationEndOrigin;
+  state.draft.verificationStartManualEdit = false;
+  state.draft.verificationEndManualEdit = false;
+  state.verificacaoEditadaAposSalvar = false;
   savePrefs();
   autosaveDraft();
   return toSave;
@@ -9740,6 +9855,7 @@ function compressPhoto(file) {
   });
 }
 function addPhotos(files) {
+  if (files && files.length) registrarInteracaoVerificacao();
   if (!files || files.length === 0) return;
   state.photoError = "";
   var selected = Array.prototype.slice.call(files);
@@ -9800,6 +9916,21 @@ document.addEventListener("click", function (event) {
   var action = el.getAttribute("data-action");
   var d = state.draft;
   var index = el.hasAttribute("data-index") ? Number(el.getAttribute("data-index")) : -1;
+  /* Primeira interação relevante no posto captura o início da
+     verificação; editar depois de salvo reabre o término. */
+  if (["tubo-manter-duplicado", "projeto-usar", "aplicar-sugestao",
+       "prefixo", "situacao", "marcar-todos",
+       "marcar-parametros-conforme", "duplicar-tubo", "remover-tubo",
+       "adicionar-tubo", "adicionar-varios",
+       "adicionar-varios-copiando", "orvalho-recalcular",
+       "item-status", "parametro-status", "parametro-disposicao",
+       "item-disposicao", "pendencia-geral-motivo",
+       "naoacompanhado-obs", "gerar-descricao",
+       "gerar-descricao-confirmar", "limpar-descricao",
+       "atalho-texto", "adicionar-pendencia", "remover-pendencia",
+       "sem-pendencias", "uim", "remover-foto"].indexOf(action) !== -1) {
+    registrarInteracaoVerificacao();
+  }
   if (action === "auth-login") {
     authEntrar(false);
   } else if (action === "auth-primeiro") {
@@ -10431,12 +10562,21 @@ document.addEventListener("click", function (event) {
       return;
     }
     var opened = normalizeDraft(clone(found));
+    opened.verificationStartManualEdit = false;
+    opened.verificationEndManualEdit = false;
+    state.verificacaoEditadaAposSalvar = false;
     if (action === "duplicar-report") {
       opened.id = null;
       opened.serverId = null;
       opened.serverSavedAt = "";
       opened.reportDate = todayISO();
       opened.fotos = [];
+      /* Cópia como base de hoje: horário da verificação é novo,
+         capturado na primeira interação e fechado ao salvar. */
+      opened.verificationStartTime = "";
+      opened.verificationEndTime = "";
+      opened.verificationStartOrigin = "";
+      opened.verificationEndOrigin = "";
     }
     state.draft = opened;
     if (action === "duplicar-report") {
@@ -10584,33 +10724,62 @@ document.addEventListener("input", function (event) {
     return;
   }
   if (el.hasAttribute("data-bind")) {
-    if (el.getAttribute("data-bind") === "senderName" &&
-        nomeVerificadorTravado()) {
+    var campoBind = el.getAttribute("data-bind");
+    if (campoBind === "senderName" && nomeVerificadorTravado()) {
       el.value = d.senderName;
       return;
     }
-    d[el.getAttribute("data-bind")] = el.value;
-    if (el.getAttribute("data-bind") === "descricaoPosto") state.confirmRegenDescricao = false;
+    if (campoBind === "verificationStartTime" ||
+        campoBind === "verificationEndTime") {
+      if (!horariosVerificacaoEditaveis()) {
+        el.value = d[campoBind] || "";
+        return;
+      }
+      /* Correção manual (administrador/sem servidor): marcada
+         como manual; o Salvar respeita o término corrigido e a
+         auditoria registra antes/depois com o motivo. */
+      d[campoBind] = el.value;
+      if (campoBind === "verificationStartTime") {
+        d.verificationStartOrigin = el.value ? "manual" : "";
+        d.verificationStartManualEdit = true;
+      } else {
+        d.verificationEndOrigin = el.value ? "manual" : "";
+        d.verificationEndManualEdit = true;
+      }
+      updateDerived();
+      return;
+    }
+    if (["projeto", "cliente", "dimensoesNominais", "resumo",
+         "descricaoPosto", "ocorrencias", "paradas",
+         "seguranca"].indexOf(campoBind) !== -1) {
+      registrarInteracaoVerificacao();
+    }
+    d[campoBind] = el.value;
+    if (campoBind === "descricaoPosto") state.confirmRegenDescricao = false;
     updateDerived();
     return;
   }
   if (el.hasAttribute("data-tubo-numero")) {
+    registrarInteracaoVerificacao();
     var idx = Number(el.getAttribute("data-tubo-numero"));
     d.tubos[idx].numero = numeroFromSuffix(el.value, d.tubePrefix);
     updateDerived();
     return;
   }
   if (el.hasAttribute("data-tubo-field")) {
+    registrarInteracaoVerificacao();
     d.tubos[Number(el.getAttribute("data-index"))][el.getAttribute("data-tubo-field")] = el.value;
     updateDerived();
     return;
   }
   if (el.hasAttribute("data-parametro-field")) {
+    registrarInteracaoVerificacao();
     d.parametros[Number(el.getAttribute("data-item"))][el.getAttribute("data-parametro-field")] = el.value;
     updateDerived();
     return;
   }
   if (el.hasAttribute("data-item-field")) {
+    registrarInteracaoVerificacao();
     var tuboIdx = Number(el.getAttribute("data-index"));
     var itemIdx = Number(el.getAttribute("data-item"));
     var campoItem = el.getAttribute("data-item-field");
@@ -10653,11 +10822,13 @@ document.addEventListener("input", function (event) {
     return;
   }
   if (el.hasAttribute("data-pendencia-field")) {
+    registrarInteracaoVerificacao();
     d.pendencias[Number(el.getAttribute("data-index"))][el.getAttribute("data-pendencia-field")] = el.value;
     updateDerived();
     return;
   }
   if (el.hasAttribute("data-foto-field")) {
+    registrarInteracaoVerificacao();
     d.fotos[Number(el.getAttribute("data-index"))][el.getAttribute("data-foto-field")] = el.value;
     autosaveDraft();
   }
@@ -10795,6 +10966,7 @@ document.addEventListener("change", function (event) {
       if (String(item.id) === el.value) escolhido = item;
     });
     if (escolhido) {
+      registrarInteracaoVerificacao();
       d.projeto = escolhido.projeto;
       d.cliente = escolhido.cliente;
       d.dimensoesNominais = escolhido.dimensoesNominais;
@@ -10821,10 +10993,12 @@ document.addEventListener("change", function (event) {
     return;
   }
   if (el.hasAttribute("data-prefixo-manual")) {
+    registrarInteracaoVerificacao();
     changeTubePrefix(el.value);
     return;
   }
   if (el.hasAttribute("data-tubo-numero")) {
+    registrarInteracaoVerificacao();
     var idx = Number(el.getAttribute("data-tubo-numero"));
     d.tubos[idx].numero = completeTubeNumber(tubeSuffix(d.tubos[idx].numero, d.tubePrefix), d.tubePrefix);
     el.value = tubeSuffix(d.tubos[idx].numero, d.tubePrefix);
@@ -10842,6 +11016,7 @@ document.addEventListener("paste", function (event) {
   var pasted = event.clipboardData ? event.clipboardData.getData("text") : "";
   /* Colou o número completo: entra sem duplicar o prefixo. */
   if (pasted.trim() !== "" && tubeRest(pasted.trim(), state.draft.tubePrefix) !== null) {
+    registrarInteracaoVerificacao();
     event.preventDefault();
     var idx = Number(el.getAttribute("data-tubo-numero"));
     state.draft.tubos[idx].numero = completeTubeNumber(pasted, state.draft.tubePrefix);
