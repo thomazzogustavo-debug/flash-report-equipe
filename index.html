@@ -315,7 +315,7 @@
    para "mesma-origem": servidor pré-configurado, sem digitar endereço. */
 window.__FLASH_REPORT_SERVIDOR__ = "";
 window.__DPV_VERSAO_SERVIDOR__ = "";
-var DPV_VERSAO = "2026.12.22.2";
+var DPV_VERSAO = "2026.12.22.3";
 /* ================= Constantes dos postos =================
    Cada posto tem seu checklist próprio, com nome limpo na tela (sem
    selo). Todo item pode ser marcado "Não Aplicável"
@@ -4949,7 +4949,7 @@ function campoAuth(id, rotulo, tipo, valor, autocomplete) {
 function loginHtml() {
   var primeiro = state.precisaPrimeiroAcesso;
   var f = state.authForm;
-  var inner = '<p class="eyebrow">DPV — Digitalização do Processo de Verificação · versão " + DPV_VERSAO + "</p>' +
+  var inner = '<p class="eyebrow">DPV — Digitalização do Processo de Verificação · versão ' + DPV_VERSAO + '</p>' +
     '<h1 class="title">' + (primeiro ? "Primeiro acesso" : "Entrar no DPV") + "</h1>" +
     '<p class="subline">' + (primeiro
       ? "Crie o primeiro usuário com a classificação e a senha que você definir agora. Não existe senha padrão; guarde essa senha. Por segurança, o recomendado é Administrador."
@@ -9336,7 +9336,7 @@ function render() {
     ? "Turno " + d.shiftLetter + " · " + d.startTime + "–" + d.endTime
     : "Flash report da equipe";
   var html = '<main class="wrap"><div class="head-row"><div>' +
-    '<p class="eyebrow">DPV — Digitalização do Processo de Verificação · versão " + DPV_VERSAO + "</p>' +
+    '<p class="eyebrow">DPV — Digitalização do Processo de Verificação · versão ' + DPV_VERSAO + '</p>' +
     '<h1 class="title" id="page-title">' + esc(title) + "</h1>" +
     '<p class="subline" id="page-subline">' + esc(formatDate(d.reportDate)) +
     " · " + esc(plantaAreaCurta(d)) + " · " +
