@@ -325,7 +325,7 @@
    para "mesma-origem": servidor pré-configurado, sem digitar endereço. */
 window.__FLASH_REPORT_SERVIDOR__ = "";
 window.__DPV_VERSAO_SERVIDOR__ = "";
-var DPV_VERSAO = "2026.12.22.7";
+var DPV_VERSAO = "2026.12.22.11";
 /* ================= Constantes dos postos =================
    Cada posto tem seu checklist próprio, com nome limpo na tela (sem
    selo). Todo item pode ser marcado "Não Aplicável"
@@ -2818,12 +2818,14 @@ var EMAIL_H = "margin:18px 0 6px;font-size:15px;font-weight:bold;" +
 var EMAIL_H2 = "margin:24px 0 6px;font-size:17px;font-weight:bold;" +
   "color:#003366;border-bottom:2px solid #009900;padding-bottom:4px;";
 var EMAIL_P = "margin:0 0 8px;";
-var EMAIL_TABLE = "border-collapse:collapse;margin:4px 0 12px;" +
-  "font-size:13px;";
+var EMAIL_TABLE = "border-collapse:collapse;margin:4px 0 10px;" +
+  "font-size:12px;";
 var EMAIL_TH = "border:1px solid #b6c2d2;background:#003366;" +
-  "color:#ffffff;padding:6px 8px;text-align:left;font-weight:bold;";
-var EMAIL_TD = "border:1px solid #b6c2d2;background:#ffffff;" +
-  "color:#1f2937;padding:6px 8px;text-align:left;vertical-align:top;";
+  "color:#ffffff;padding:4px 6px;text-align:left;font-weight:bold;";
+var EMAIL_ROTULO = "border:1px solid #b6c2d2;background:#dbe7f5;" +
+  "color:#003366;padding:4px 6px;text-align:left;font-weight:bold;";
+var EMAIL_TD = "border:1px solid #c3cedd;background:#ffffff;" +
+  "color:#1f2937;padding:3px 6px;text-align:left;vertical-align:top;";
 function emailTituloHtml(titulo) {
   return '<p style="' + EMAIL_H + '"><strong>' + esc(titulo) +
     "</strong></p>";
@@ -2844,15 +2846,18 @@ function emailBulletsHtml(linhas) {
 }
 function emailTabelaHtml(cabecalhos, linhas) {
   if (!linhas.length) return "";
-  return '<table cellpadding="0" cellspacing="0" style="' +
-    EMAIL_TABLE + '"><thead><tr>' +
+  var semCabecalho = cabecalhos.every(function (c) { return !c; });
+  var thead = semCabecalho ? "" : "<thead><tr>" +
     cabecalhos.map(function (c) {
       return '<th style="' + EMAIL_TH + '">' + esc(c) + "</th>";
-    }).join("") + "</tr></thead><tbody>" +
+    }).join("") + "</tr></thead>";
+  return '<table cellpadding="0" cellspacing="0" style="' +
+    EMAIL_TABLE + '">' + thead + "<tbody>" +
     linhas.map(function (linha) {
-      return "<tr>" + linha.map(function (celula) {
-        return '<td style="' + EMAIL_TD + '">' +
-          esc(celula == null || celula === "" ? "—" : celula) +
+      return "<tr>" + linha.map(function (celula, indice) {
+        var rotulo = semCabecalho && indice % 2 === 0;
+        return '<td style="' + (rotulo ? EMAIL_ROTULO : EMAIL_TD) + '">' +
+          esc(celula == null || celula === "" ? "\u00a0" : celula) +
           "</td>";
       }).join("") + "</tr>";
     }).join("") + "</tbody></table>";
@@ -2933,13 +2938,13 @@ function verificacoesTabelaHtml(d) {
       tudoRetrabalhados: r.tudoRetrabalhados,
       naoAcompanhados: r.naoAcompanhados, incompletos: r.incompletos
     })) + "</strong></p>";
-  html += emailTabelaHtml(["Tubo", "Situação", "Detalhe"],
-    r.relevantes.map(function (tubo) {
-      var sit = situacaoTuboLocal(tubo);
-      var rotulo = sit.label.charAt(0).toUpperCase() + sit.label.slice(1);
-      return [tubo.numero.trim() || "[sem número]", rotulo,
-        detalheTuboEmail(tubo, posto)];
-    }));
+  html += emailBulletsHtml(r.relevantes.map(function (tubo) {
+    var sit = situacaoTuboLocal(tubo);
+    var rotulo = sit.label.charAt(0).toUpperCase() + sit.label.slice(1);
+    var detalhe = detalheTuboEmail(tubo, posto);
+    return "Tubo " + (tubo.numero.trim() || "[sem número]") + " — " +
+      rotulo + (detalhe ? " (" + detalhe + ")" : "");
+  }));
   var sequencias = sequenciasTubosReport(d, tubos);
   if (sequencias.length) {
     html += emailTituloHtml("Histórico do tubo no turno") +
@@ -2961,11 +2966,13 @@ function pendenciasTabelaHtml(d) {
   if (!pendencias.length) {
     return emailBulletsHtml(["[preencher — ou registrar “Sem pendências.”]"]);
   }
-  return emailTabelaHtml(["Pendência", "Responsável", "Prazo"],
-    pendencias.map(function (p) {
-      return [p.texto.trim() || "[pendência]",
-        p.responsavel.trim(), p.prazo.trim()];
-    }));
+  return emailBulletsHtml(pendencias.map(function (p) {
+    var texto = p.texto.trim() || "[pendência]";
+    var extras = [];
+    if (p.responsavel.trim()) extras.push("responsável: " + p.responsavel.trim());
+    if (p.prazo.trim()) extras.push("prazo: " + p.prazo.trim());
+    return texto + (extras.length ? " (" + extras.join("; ") + ")" : "");
+  }));
 }
 function secaoTextoEmailHtml(titulo, texto, placeholder) {
   return emailTituloHtml(titulo) +
@@ -2977,21 +2984,21 @@ function reportEmailHtml(d, opcoes) {
   var html = "";
   var info = [];
   if (!opcoes.consolidado) {
-    info.push(["Planta/Área", plantaAreaDe(d).planta_area]);
-    info.push(["Posto", posto]);
-    info.push(["Data / Turno", formatDate(d.reportDate) + " · Turno " +
-      (d.shiftLetter.trim() || "?") + " (" + d.startTime + "–" +
-      d.endTime + ")"]);
-    if (horarioVerificacaoTexto(d)) {
-      info.push(["Verificação",
-        horarioVerificacaoTexto(d).replace(/^[^:]+:\s*/, "")]);
-    }
-    if (String(d.projeto || "").trim()) info.push(["Projeto", d.projeto.trim()]);
-    if (String(d.cliente || "").trim()) info.push(["Cliente", d.cliente.trim()]);
-    if (String(d.dimensoesNominais || "").trim()) {
-      info.push(["Dimensões Nominais", d.dimensoesNominais.trim()]);
-    }
-    html += emailTabelaHtml(["", ""], info);
+    info = [
+      ["Planta/Área", plantaAreaDe(d).planta_area,
+       "Projeto", String(d.projeto || "").trim()],
+      ["Posto", posto, "Cliente", String(d.cliente || "").trim()],
+      ["Data / Turno", formatDate(d.reportDate) + " · Turno " +
+        (d.shiftLetter.trim() || "?") + " (" + d.startTime + "–" +
+        d.endTime + ")",
+       "Dimensões", String(d.dimensoesNominais || "").trim()],
+      ["Verificação", horarioVerificacaoTexto(d)
+        ? horarioVerificacaoTexto(d).replace(/^[^:]+:\s*/, "") : "",
+       "", ""]
+    ].filter(function (linha) {
+      return linha[1] || linha[3];
+    });
+    html += emailTabelaHtml(["", "", "", ""], info);
   } else {
     if (horarioVerificacaoTexto(d)) {
       html += '<p style="' + EMAIL_P + '">' +
@@ -8478,60 +8485,38 @@ function consultaMateriasPrimasHtml(analise) {
   function box(titulo, inner) {
     return '<div class="analise-box"><h3>' + titulo + "</h3>" + inner + "</div>";
   }
-  function lista(itens, vazio) {
-    return itens.length ? '<ul class="analise-list">' + itens.join("") + "</ul>"
-      : '<p class="small-dim" style="margin:0">' + vazio + "</p>";
-  }
-  var porTipo = lista((mp.por_tipo || []).map(function (x) {
-    return "<li><strong>" + esc(x.tipo || "Sem produto") + "</strong>: " +
-      (x.trocas || 0) + " troca(s) · " + (x.cadastros || 0) +
-      " cadastro(s) usado(s) · " + (x.usos || 0) + " uso(s) em reports</li>";
-  }), "Nenhuma matéria-prima usada no período.");
-  var porProjeto = lista((mp.por_projeto || []).map(function (x) {
-    return "<li><strong>" + esc(x.projeto || "Sem projeto") + "</strong> · " +
-      esc(x.planta_area || "") + ": " + (x.trocas || 0) + " troca(s) · " +
-      (x.cadastros || 0) + " cadastro(s) · " + (x.usos || 0) + " uso(s)</li>";
-  }), "Sem projetos com matéria-prima no período.");
-  var porPeriodo = lista((mp.por_periodo || []).map(function (x) {
-    var partes = String(x.periodo || "").split("-");
-    var rotulo = partes.length === 2 ? partes[1] + "/" + partes[0] : x.periodo;
-    return "<li><strong>" + esc(rotulo) + "</strong>: " + (x.trocas || 0) +
-      " troca(s)" +
-      ((x.tipos || []).length ? " · " + esc(x.tipos.join(", ")) : "") +
-      ((x.projetos || []).length ? " · " + esc(x.projetos.join(", ")) : "") +
-      "</li>";
-  }), "Nenhuma troca no período.");
-  var atuais = lista((mp.atuais || []).map(function (x) {
-    return "<li>" + esc(x.linha || rawMaterialLine(x)) +
-      ' <span class="small-dim">(' +
-      esc(x.projeto || "sem projeto") + " · " + esc(x.planta_area || "") +
-      ")</span></li>";
-  }), "Nenhuma matéria-prima atual no período.");
-  var historico = lista((mp.historico || []).map(function (x) {
-    return "<li><strong>" +
-      esc(x.evento === "troca" ? "Troca" : "Primeiro uso") + "</strong> em " +
-      esc(formatDate(x.data_uso || x.data)) + ": " +
-      esc(x.linha || rawMaterialLine(x)) +
-      (x.anterior ? '<br><span class="small-dim">Anterior: ' +
-        esc(x.anterior) + "</span>" : "") +
-      ' <span class="small-dim">(' + esc(x.projeto || "sem projeto") +
-      " · " + esc(x.planta_area || "") + " · " + esc(x.posto || "") +
-      ")</span></li>";
-  }), "Sem primeiro uso ou trocas no período.");
-  return '<h3 style="margin:1rem 0 .5rem">Matéria-Prima — usadas e trocas</h3>' +
-    '<p class="small-dim" style="margin:0 0 .6rem">Troca é quando a matéria-prima de um tipo muda no mesmo projeto e Planta/Área. Repetir a mesma em vários postos/turnos não conta como troca.</p>' +
+  var tipos = mp.por_tipo || [];
+  var maxUsos = Math.max(1, Math.max.apply(null,
+    tipos.map(function (x) { return x.usos || 0; }).concat([0])));
+  var porTipo = tipos.length ? tipos.map(function (x) {
+    return barraHtml(x.tipo || "Sem produto", x.usos || 0, maxUsos,
+      "var(--accent)", (x.usos || 0) + " uso(s) · " +
+      (x.trocas || 0) + " troca(s)");
+  }).join("") : '<p class="small-dim" style="margin:0">Nenhuma matéria-prima no período.</p>';
+  var projetos = mp.por_projeto || [];
+  var maxProjeto = Math.max(1, Math.max.apply(null,
+    projetos.map(function (x) { return x.trocas || 0; }).concat([0])));
+  var porProjeto = projetos.length ? projetos.map(function (x) {
+    return barraHtml(x.projeto || "Sem projeto", x.trocas || 0,
+      maxProjeto, "var(--teal-315)", (x.trocas || 0) + " troca(s)");
+  }).join("") : '<p class="small-dim" style="margin:0">Sem projetos no período.</p>';
+  var atuais = (mp.atuais || []).length
+    ? '<ul class="analise-list">' + (mp.atuais || []).map(function (x) {
+        return "<li><strong>" + esc(x.tipo || "") + "</strong> · Lote " +
+          esc(x.lote || "—") + " · " + esc(x.fabricante || "") + "</li>";
+      }).join("") + "</ul>"
+    : '<p class="small-dim" style="margin:0">Nenhuma matéria-prima atual.</p>';
+  return '<h3 style="margin:1rem 0 .5rem">Matéria-Prima</h3>' +
     '<div class="stats5">' +
-    stat(ind.cadastros_usados, "cadastros usados") +
-    stat(ind.usos_em_reports, "usos em reports") +
     stat(ind.trocas, "trocas") +
+    stat(ind.usos_em_reports, "usos em reports") +
     stat(ind.tipos, "tipos") +
+    stat(ind.cadastros_usados, "cadastros usados") +
     stat(ind.projetos, "projetos") + "</div>" +
     '<div class="analise-grid" style="margin-top:.75rem">' +
-    box("Trocas por produto", porTipo) +
+    box("Usos e trocas por produto", porTipo) +
     box("Trocas por projeto", porProjeto) +
-    box("Trocas por período", porPeriodo) +
     box("Matérias-primas atuais", atuais) +
-    box("Histórico de primeiro uso e trocas", historico) +
     "</div>";
 }
 function consultaCsvHtml() {
@@ -10906,6 +10891,8 @@ function renderActionBar() {
     '<div class="action-grid">' +
     '<button type="button" class="action-btn action-copy" aria-label="Copiar e-mail" data-action="copiar-email">' +
     icon(state.emailCopied ? "check" : "copy", 19) + "<span>" + (state.emailCopied ? "Copiado!" : "Copiar e-mail") + "</span></button>" +
+    '<button type="button" class="action-btn" aria-label="Copiar para WhatsApp" data-action="copiar-whats">' +
+    icon("copy", 19) + "<span>Copiar p/ WhatsApp</span></button>" +
     '<button type="button" class="action-btn action-pdf" aria-label="' +
     (TOUCH ? "Baixar / compartilhar PDF do relatório" : "Baixar PDF do relatório") + '" ' +
     (state.pdfBusy ? "disabled " : "") + 'data-action="gerar-pdf">' +
@@ -11266,6 +11253,18 @@ function warningsText(d) {
       r.duplicados.join(", "));
   }
   return parts.length ? " Atenção: " + parts.join(", ") + " — confira os trechos entre [colchetes]." : "";
+}
+function textoWhatsApp(texto) {
+  var titulos = /^(Resumo|Matéria-Prima|Verificações realizadas.*|Descrição do Posto|Ocorrências.*|Paradas e impactos.*|Segurança.*|Pendências \/ passagem de turno|Correção registrada|Histórico do tubo no turno|Fotos.*)$/;
+  return String(texto || "").split("\n").map(function (linha) {
+    var limpa = linha.trim();
+    if (titulos.test(limpa)) return "*" + limpa + "*";
+    var rotulo = limpa.match(/^([^:\n]{2,40}):\s+(.+)$/);
+    if (rotulo && !limpa.startsWith("-")) {
+      return "*" + rotulo[1] + ":* " + rotulo[2];
+    }
+    return linha;
+  }).join("\n");
 }
 function copyEmailRich(html, text) {
   if (navigator.clipboard && navigator.clipboard.write &&
@@ -12469,6 +12468,20 @@ document.addEventListener("click", function (event) {
         setNotice("Texto do e-mail copiado. Cole no e-mail corporativo, confira o assunto e anexe o PDF de cada posto." +
           (atualSelecionado ? warningsText(d) : ""));
         setTimeout(function () { state.emailCopied = false; renderActionBar(); }, 2500);
+      });
+    });
+  } else if (action === "copiar-whats") {
+    obterPreviaEmailAtual().then(function (previa) {
+      if (previa.total_reports === 0 || previa.erro) {
+        setNotice(previa.erro ||
+          "Selecione ao menos um posto em \u201cPostos neste e-mail\u201d, " +
+          "na prévia, antes de copiar.");
+        return;
+      }
+      copyText(textoWhatsApp(previa.corpo)).then(function (ok) {
+        setNotice(ok
+          ? "Texto copiado para o WhatsApp, com títulos em negrito. Cole na conversa e depois transfira para o e-mail corporativo."
+          : "Não foi possível copiar automaticamente neste aparelho.");
       });
     });
   } else if (action === "copiar-assunto") {
