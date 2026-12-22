@@ -275,7 +275,9 @@
       .preview-eyebrow { font-family: var(--condensed); font-size: 1.15rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); margin: 0; }
       .preview-meta { font-size: .9rem; margin: .3rem 0 0; overflow-wrap: anywhere; }
       .preview-meta .k { font-weight: 500; color: var(--dim); }
-      .email-body { margin: .8rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; font-size: .92rem; line-height: 1.55; }
+      .email-body { margin: .8rem 0 0; overflow-wrap: anywhere; font-family: inherit; font-size: .92rem; line-height: 1.55; }
+      .email-rich table { max-width: 100%; }
+      .email-rich td, .email-rich th { overflow-wrap: anywhere; }
       .small-dim { font-size: .88rem; color: var(--dim); }
       .hist-stats { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: .5rem; }
       .hist-stat { border: 1px solid var(--border); background: var(--surface); border-radius: var(--radius); padding: .75rem .5rem; text-align: center; }
@@ -323,7 +325,7 @@
    para "mesma-origem": servidor pré-configurado, sem digitar endereço. */
 window.__FLASH_REPORT_SERVIDOR__ = "";
 window.__DPV_VERSAO_SERVIDOR__ = "";
-var DPV_VERSAO = "2026.12.22.6";
+var DPV_VERSAO = "2026.12.22.7";
 /* ================= Constantes dos postos =================
    Cada posto tem seu checklist próprio, com nome limpo na tela (sem
    selo). Todo item pode ser marcado "Não Aplicável"
@@ -2803,6 +2805,372 @@ function buildConsolidadoLocal(reports, opcoes) {
   };
 }
 
+
+/* ================= E-mail formatado (HTML) =================
+   Mesma prévia, apresentação organizada: títulos em negrito e
+   tabelas de matéria-prima, tubos/verificações e pendências.
+   HTML com estilos inline (compatível com Outlook/Gmail ao colar);
+   o texto simples continua sendo o corpo/fallback. */
+var EMAIL_HTML_WRAP = "font-family:Calibri,Arial,sans-serif;" +
+  "font-size:14px;line-height:1.5;color:#1f2937;";
+var EMAIL_H = "margin:18px 0 6px;font-size:15px;font-weight:bold;" +
+  "color:#003366;";
+var EMAIL_H2 = "margin:24px 0 6px;font-size:17px;font-weight:bold;" +
+  "color:#003366;border-bottom:2px solid #009900;padding-bottom:4px;";
+var EMAIL_P = "margin:0 0 8px;";
+var EMAIL_TABLE = "border-collapse:collapse;margin:4px 0 12px;" +
+  "font-size:13px;";
+var EMAIL_TH = "border:1px solid #b6c2d2;background:#003366;" +
+  "color:#ffffff;padding:6px 8px;text-align:left;font-weight:bold;";
+var EMAIL_TD = "border:1px solid #b6c2d2;background:#ffffff;" +
+  "color:#1f2937;padding:6px 8px;text-align:left;vertical-align:top;";
+function emailTituloHtml(titulo) {
+  return '<p style="' + EMAIL_H + '"><strong>' + esc(titulo) +
+    "</strong></p>";
+}
+function emailParagrafosHtml(texto) {
+  return String(texto || "").split(/\n+/).map(function (linha) {
+    return linha.trim();
+  }).filter(Boolean).map(function (linha) {
+    return '<p style="' + EMAIL_P + '">' + esc(linha) + "</p>";
+  }).join("");
+}
+function emailBulletsHtml(linhas) {
+  return '<ul style="margin:0 0 10px;padding-left:20px;">' +
+    linhas.map(function (linha) {
+      return '<li style="margin:0 0 3px;">' +
+        esc(String(linha).replace(/^-\s*/, "")) + "</li>";
+    }).join("") + "</ul>";
+}
+function emailTabelaHtml(cabecalhos, linhas) {
+  if (!linhas.length) return "";
+  return '<table cellpadding="0" cellspacing="0" style="' +
+    EMAIL_TABLE + '"><thead><tr>' +
+    cabecalhos.map(function (c) {
+      return '<th style="' + EMAIL_TH + '">' + esc(c) + "</th>";
+    }).join("") + "</tr></thead><tbody>" +
+    linhas.map(function (linha) {
+      return "<tr>" + linha.map(function (celula) {
+        return '<td style="' + EMAIL_TD + '">' +
+          esc(celula == null || celula === "" ? "—" : celula) +
+          "</td>";
+      }).join("") + "</tr>";
+    }).join("") + "</tbody></table>";
+}
+function materiasPrimasTabelaHtml(d) {
+  var mps = normalizeRawMaterials(d && d.materiasPrimas, d || {});
+  if (!mps.length) return "";
+  return emailTituloHtml("Matéria-Prima") + emailTabelaHtml(
+    ["Produto", "Lote", "Fabricante",
+     "Data cadastrada no sistema interno", "Observação"],
+    mps.map(function (m) {
+      return [m.tipo, m.lote, m.fabricante,
+        m.dataCadastroSistema ? formatDate(m.dataCadastroSistema) : "",
+        m.observacao];
+    }));
+}
+function detalheTuboEmail(tubo, posto) {
+  var partes = [];
+  var sit = situacaoTuboLocal(tubo);
+  if (sit.detalhe) partes.push(sit.detalhe);
+  (tubo.itens || []).forEach(function (item) {
+    var valor = formatarValorItem(item.item, item.value);
+    if (item.status === "nao_conforme" || item.status === "pendente") {
+      partes.push(item.item +
+        (valor ? " (valor: " + valor + ")" : "") + ": " +
+        (item.disposicao.trim() ||
+          (item.status === "nao_conforme"
+            ? "[preencher disposição]"
+            : "[preencher motivo da pendência]")) +
+        (item.observacao.trim()
+          ? " — Obs.: " + item.observacao.trim() : ""));
+    } else if (valor) {
+      partes.push(item.item + " = " + valor);
+    } else if (item.status === "nao_aplicavel") {
+      partes.push(item.item + ": Não Aplicável");
+    }
+  });
+  if (tubo.corteCompressao) {
+    partes.push("Ensaio de Laboratório (pendência de ensaio, " +
+      "sem inspeção dos itens)");
+  }
+  return partes.join("; ");
+}
+function verificacoesTabelaHtml(d) {
+  var posto = normalizarPosto(d.posto, d);
+  var html = "";
+  if (ehExtrusora(d)) {
+    var parametros = normalizeEntries(d.parametros, posto, d);
+    var rp = resumirParametros(parametros);
+    if (rp.preenchidos === 0) {
+      return emailBulletsHtml(
+        ["[preencher os parâmetros de " + posto +
+         ": valor e situação de cada um]"]);
+    }
+    html += '<p style="' + EMAIL_P + '">' +
+      esc(rotuloParametros(d) + ": " +
+        parametrosResumoTexto(parametros) + ".") + "</p>";
+    html += emailTabelaHtml(["Parâmetro", "Valor", "Situação", "Detalhe"],
+      parametros.map(function (entry) {
+        return [itemComUnidade(entry.item),
+          formatarValorItem(entry.item, entry.value) || "[sem valor]",
+          STATUS_ROTULOS[entry.status] || "sem marcação",
+          entryDetail(entry)];
+      }));
+    return html;
+  }
+  var tubos = completedTubos(d);
+  var r = resumirTubos(tubos);
+  if (r.total === 0) {
+    return emailBulletsHtml(
+      ["[preencher os tubos verificados no posto e o checklist de itens]"]);
+  }
+  html += '<p style="' + EMAIL_P + '"><strong>' +
+    esc(tubeSituationSummary({
+      total: r.total, liberados: r.liberados,
+      pendentes: r.categoriaPendentes, naoConformes: r.categoriaNc,
+      corteCompressao: r.corteCompressao,
+      tudoRetrabalhados: r.tudoRetrabalhados,
+      naoAcompanhados: r.naoAcompanhados, incompletos: r.incompletos
+    })) + "</strong></p>";
+  html += emailTabelaHtml(["Tubo", "Situação", "Detalhe"],
+    r.relevantes.map(function (tubo) {
+      var sit = situacaoTuboLocal(tubo);
+      var rotulo = sit.label.charAt(0).toUpperCase() + sit.label.slice(1);
+      return [tubo.numero.trim() || "[sem número]", rotulo,
+        detalheTuboEmail(tubo, posto)];
+    }));
+  var sequencias = sequenciasTubosReport(d, tubos);
+  if (sequencias.length) {
+    html += emailTituloHtml("Histórico do tubo no turno") +
+      emailBulletsHtml(sequencias.map(function (seq) {
+        return seq.texto + ".";
+      }));
+  }
+  if (r.semMarcacao > 0 && r.incompletos === 0) {
+    html += '<p style="' + EMAIL_P + '">' + esc(r.semMarcacao === 1
+      ? "1 item sem marcação no checklist."
+      : r.semMarcacao + " itens sem marcação no checklist.") + "</p>";
+  }
+  return html;
+}
+function pendenciasTabelaHtml(d) {
+  var pendencias = (d.pendencias || []).filter(function (p) {
+    return p.texto.trim() || p.responsavel.trim() || p.prazo.trim();
+  });
+  if (!pendencias.length) {
+    return emailBulletsHtml(["[preencher — ou registrar “Sem pendências.”]"]);
+  }
+  return emailTabelaHtml(["Pendência", "Responsável", "Prazo"],
+    pendencias.map(function (p) {
+      return [p.texto.trim() || "[pendência]",
+        p.responsavel.trim(), p.prazo.trim()];
+    }));
+}
+function secaoTextoEmailHtml(titulo, texto, placeholder) {
+  return emailTituloHtml(titulo) +
+    emailBulletsHtml(bulletLines(texto, placeholder));
+}
+function reportEmailHtml(d, opcoes) {
+  opcoes = opcoes || {};
+  var posto = normalizarPosto(d.posto, d);
+  var html = "";
+  var info = [];
+  if (!opcoes.consolidado) {
+    info.push(["Planta/Área", plantaAreaDe(d).planta_area]);
+    info.push(["Posto", posto]);
+    info.push(["Data / Turno", formatDate(d.reportDate) + " · Turno " +
+      (d.shiftLetter.trim() || "?") + " (" + d.startTime + "–" +
+      d.endTime + ")"]);
+    if (horarioVerificacaoTexto(d)) {
+      info.push(["Verificação",
+        horarioVerificacaoTexto(d).replace(/^[^:]+:\s*/, "")]);
+    }
+    if (String(d.projeto || "").trim()) info.push(["Projeto", d.projeto.trim()]);
+    if (String(d.cliente || "").trim()) info.push(["Cliente", d.cliente.trim()]);
+    if (String(d.dimensoesNominais || "").trim()) {
+      info.push(["Dimensões Nominais", d.dimensoesNominais.trim()]);
+    }
+    html += emailTabelaHtml(["", ""], info);
+  } else {
+    if (horarioVerificacaoTexto(d)) {
+      html += '<p style="' + EMAIL_P + '">' +
+        esc(horarioVerificacaoTexto(d) + ".") + "</p>";
+    }
+    if (!opcoes.projetoUnico && projetoLinha(d)) {
+      html += '<p style="' + EMAIL_P + '">' +
+        esc(projetoLinha(d)) + "</p>";
+    }
+  }
+  html += emailTituloHtml("Resumo") + emailBulletsHtml(
+    bulletLines(d.resumo, "[preencher o essencial do turno]"));
+  if (!opcoes.mpComum) html += materiasPrimasTabelaHtml(d);
+  html += emailTituloHtml(opcoes.consolidado
+    ? (ehExtrusora(d)
+      ? "Verificações realizadas — " +
+        rotuloParametros(d).toLowerCase()
+      : "Verificações realizadas")
+    : "Verificações realizadas — " + posto);
+  html += verificacoesTabelaHtml(d);
+  if (d.descricaoPosto.trim() !== "") {
+    html += emailTituloHtml("Descrição do Posto") +
+      emailParagrafosHtml(d.descricaoPosto.trim());
+  }
+  html += secaoTextoEmailHtml(opcoes.consolidado
+    ? "Ocorrências / não conformidades"
+    : "Ocorrências / não conformidades — " + posto, d.ocorrencias,
+    "[preencher — ou registrar “Sem ocorrências neste posto.”]");
+  html += secaoTextoEmailHtml(opcoes.consolidado
+    ? "Paradas e impactos" : "Paradas e impactos — " + posto,
+    d.paradas, "[preencher — ou registrar “Sem paradas relevantes.”]");
+  html += secaoTextoEmailHtml(opcoes.consolidado
+    ? "Segurança" : "Segurança — " + posto, d.seguranca,
+    "[preencher — ou registrar “Sem incidentes.”]");
+  html += emailTituloHtml("Pendências / passagem de turno") +
+    pendenciasTabelaHtml(d);
+  html += '<p style="' + EMAIL_P + '"><strong>Registro no UIM:</strong> ' +
+    (d.uim ? "realizado" : "não realizado") + ".</p>";
+  if (correcaoAdminTexto(d)) {
+    html += '<p style="' + EMAIL_P + '">' +
+      esc(correcaoAdminTexto(d)) + "</p>";
+  }
+  if (opcoes.consolidado) {
+    var fotos = (d.fotos || []).slice(0, MAX_FOTOS);
+    html += emailTituloHtml("Fotos — " + posto);
+    html += fotos.length
+      ? emailBulletsHtml([fotos.length + " foto(s) de " + posto +
+          " neste report."].concat(fotos.map(function (foto, i) {
+            return "Foto " + (i + 1) + ": " +
+              fotoCaption(foto, posto, d);
+          })))
+      : emailBulletsHtml(["Nenhuma foto neste report."]);
+  }
+  return html;
+}
+function assinaturaEmailHtml(nome, cargo) {
+  var html = '<p style="' + EMAIL_P + 'margin-top:18px;">Atenciosamente,<br>' +
+    "<strong>" + esc(String(nome || "").trim() || "[seu nome]") +
+    "</strong>";
+  if (String(cargo || "").trim()) {
+    html += "<br>" + esc(String(cargo).trim());
+  }
+  return html + "</p>";
+}
+function buildEmailHtml(d) {
+  var html = '<div style="' + EMAIL_HTML_WRAP + '">';
+  html += '<p style="' + EMAIL_P + '">Prezados,</p>';
+  html += '<p style="' + EMAIL_P + '">' + esc(
+    "Segue o flash report do turno de " + formatDate(d.reportDate) +
+    ", Letra " + (d.shiftLetter.trim() || "?") + ", das " +
+    d.startTime + " às " + d.endTime + ".") + "</p>";
+  html += reportEmailHtml(d, {});
+  html += assinaturaEmailHtml(d.senderName, d.senderRole);
+  return html + "</div>";
+}
+function buildConsolidadoHtml(reports, opcoes) {
+  opcoes = opcoes || {};
+  var ordenados = ordenarReportsConsolidado(reports);
+  var gruposPosto = [];
+  ordenados.forEach(function (d) {
+    var chave = chavePostoArea(d);
+    if (!gruposPosto.some(function (g) { return g.chave === chave; })) {
+      gruposPosto.push({ chave: chave,
+        posto: normalizarPosto(d.posto, d),
+        planta: plantaAreaDe(d).planta, area: plantaAreaDe(d).area });
+    }
+  });
+  var postos = gruposPosto.map(function (g) {
+    return areaEhRev06(g.area) ? g.posto : g.posto + " (" + g.area + ")";
+  });
+  var grupos = [];
+  ordenados.forEach(function (d) {
+    var chave = String(d.reportDate || "") + "|" +
+      String(d.shiftLetter || "").trim();
+    if (!grupos.some(function (g) { return g.chave === chave; })) {
+      grupos.push({ chave: chave, data: d.reportDate || "",
+        turno: String(d.shiftLetter || "").trim() });
+    }
+  });
+  var mistura = grupos.length > 1;
+  var primeiro = ordenados[0] || blankDraft({});
+  var gruposTexto = grupos.map(function (g) {
+    return formatDate(g.data) + ", Turno " + (g.turno || "?");
+  }).join("; ");
+  var linhasProjeto = ordenados.map(function (d) {
+    return projetoLinha(d);
+  });
+  var projetoUnico = linhasProjeto.length > 0 &&
+    linhasProjeto[0] !== "" && linhasProjeto.every(function (linha) {
+      return linha === linhasProjeto[0];
+    }) ? linhasProjeto[0] : "";
+  var mpPorReport = ordenados.map(function (d) {
+    return rawMaterialLines(d).join("\n");
+  });
+  var mpComum = mpPorReport.length > 0 && mpPorReport[0] !== "" &&
+    mpPorReport.every(function (linha) {
+      return linha === mpPorReport[0];
+    });
+  var html = '<div style="' + EMAIL_HTML_WRAP + '">';
+  html += '<p style="' + EMAIL_P + '">Prezados,</p>';
+  html += '<p style="' + EMAIL_P + '">' + esc(mistura
+    ? "Segue o flash report consolidado reunindo " + ordenados.length +
+      " report(s) de " + gruposPosto.length + " posto(s) (" +
+      joinPt(postos) + "), de datas/turnos diferentes: " +
+      gruposTexto + "."
+    : "Segue o flash report consolidado do turno de " +
+      formatDate(primeiro.reportDate) + ", Letra " +
+      (String(primeiro.shiftLetter || "").trim() || "?") + ", das " +
+      primeiro.startTime + " às " + primeiro.endTime +
+      ", reunindo " + ordenados.length + " report(s) de " +
+      gruposPosto.length + " posto(s): " + joinPt(postos) + ".") +
+    "</p>";
+  if (opcoes.anexarPdfs) {
+    html += '<p style="' + EMAIL_P + '">' +
+      esc(NOTA_ANEXO_CONSOLIDADO) + "</p>";
+  }
+  if (projetoUnico) {
+    html += '<p style="' + EMAIL_P + '">' + esc(projetoUnico) + "</p>";
+  }
+  if (mpComum) html += materiasPrimasTabelaHtml(ordenados[0]);
+  gruposPosto.forEach(function (grupoPosto) {
+    var doPosto = ordenados.filter(function (d) {
+      return chavePostoArea(d) === grupoPosto.chave;
+    });
+    html += '<p style="' + EMAIL_H2 + '"><strong>' + esc(
+      (areaEhRev06(grupoPosto.area) ? grupoPosto.posto
+        : grupoPosto.posto + " — " + grupoPosto.area).toUpperCase()) +
+      "</strong></p>";
+    doPosto.forEach(function (d) {
+      if (doPosto.length > 1) {
+        html += '<p style="' + EMAIL_P + '"><strong>' + esc(
+          "Report de " + formatDate(d.reportDate) + ", Turno " +
+          (String(d.shiftLetter || "").trim() || "?") + " (" +
+          d.startTime + "–" + d.endTime + ") — Verificador: " +
+          (String(d.senderName || "").trim() || "[seu nome]")) +
+          "</strong></p>";
+      } else {
+        html += '<p style="' + EMAIL_P + '">' + esc(
+          formatDate(d.reportDate) + " · Turno " +
+          (String(d.shiftLetter || "").trim() || "?") + " · " +
+          d.startTime + "–" + d.endTime + " · Verificador: " +
+          (String(d.senderName || "").trim() || "[seu nome]")) + "</p>";
+      }
+      html += '<p style="' + EMAIL_P + '">' +
+        esc(plantaAreaLinha(d) + ".") + "</p>";
+      html += reportEmailHtml(d, { consolidado: true,
+        projetoUnico: !!projetoUnico, mpComum: mpComum });
+    });
+  });
+  html += assinaturaEmailHtml(
+    opcoes.remetente || primeiro.senderName,
+    opcoes.cargo || primeiro.senderRole);
+  return html + "</div>";
+}
+function emailTextoParaHtml(texto) {
+  return '<div style="' + EMAIL_HTML_WRAP + '">' +
+    emailParagrafosHtml(texto) + "</div>";
+}
+
 /* ================= Anotações brutas: organização local =================
    Sem IA e sem servidor: cada trecho das anotações é distribuído para uma
    seção por palavras-chave simples. É só uma sugestão local revisável —
@@ -2870,16 +3238,20 @@ function ensurePeriod(text) {
 }
 function generateDescricaoLocal(d) {
   var posto = normalizarPosto(d.posto, d);
-  var sentences = [plantaAreaLinha(d) + ".", "Posto: " + posto + "."];
-  if (rawMaterialLines(d).length) {
-    sentences.push("Matéria-Prima: " + rawMaterialLines(d).join("; ") + ".");
-  }
+  /* Descrição para o UIM: planta, posto e matérias-primas já são
+     escolhidos lá, então não repetem aqui. Só o descritivo
+     relevante: situações dos tubos/parâmetros, ocorrências,
+     paradas, segurança e pendências. */
+  var sentences = [];
   if (ehExtrusora(d)) {
     var parametros = normalizeEntries(d.parametros, posto, d);
     if (resumirParametros(parametros).preenchidos > 0) {
-      sentences.push(rotuloParametros(d) + ": " +
+      sentences.push("Parâmetros: " +
         parametrosResumoTexto(parametros) + ".");
-      var detalhesParam = parametros.filter(entryPreenchida).map(function (entry) {
+      var detalhesParam = parametros.filter(function (entry) {
+        return entry.status === "nao_conforme" ||
+          entry.status === "pendente";
+      }).map(function (entry) {
         var texto = entry.item + " " +
           (formatarValorItem(entry.item, entry.value) || "sem valor") + " (" +
           (STATUS_ROTULOS[entry.status] || "sem marcação").toLowerCase() + ")";
@@ -2887,7 +3259,7 @@ function generateDescricaoLocal(d) {
         return detalhe ? texto + " — " + detalhe : texto;
       });
       if (detalhesParam.length) {
-        sentences.push("Valores: " + detalhesParam.join("; ") + ".");
+        sentences.push("Pontos de atenção: " + detalhesParam.join("; ") + ".");
       }
     } else if (d.resumo.trim()) {
       sentences.push(ensurePeriod(d.resumo));
@@ -2938,8 +3310,8 @@ function generateDescricaoLocal(d) {
     }
     if (r.naoAcompanhados > 0) {
       sentences.push(r.naoAcompanhados === 1
-        ? "Um tubo teve a liberação não acompanhada no posto."
-        : r.naoAcompanhados + " tubos tiveram a liberação não acompanhada no posto.");
+        ? "Um tubo teve a liberação não acompanhada."
+        : r.naoAcompanhados + " tubos tiveram a liberação não acompanhada.");
     }
   } else if (d.resumo.trim()) {
     sentences.push(ensurePeriod(d.resumo));
@@ -8966,6 +9338,7 @@ function montarPreviaEmail(entradas, reports) {
     base.assunto = buildSubject(state.draft);
     base.corpo = "[Selecione ao menos um posto em “Postos neste " +
       "e-mail”, acima, para montar a prévia.]";
+    base.corpoHtml = emailTextoParaHtml(base.corpo);
     return base;
   }
   if (entradas.length === 1) {
@@ -8975,6 +9348,11 @@ function montarPreviaEmail(entradas, reports) {
       ? buildSubject(state.draft) : buildSubject(unico);
     base.corpo = aplicarNotaAnexoConsolidado(
       buildEmailBody(unico), c.anexarPdfs);
+    base.corpoHtml = c.anexarPdfs
+      ? buildEmailHtml(unico).replace("</div>",
+          '<p style="' + EMAIL_P + '">' +
+          esc(NOTA_ANEXO_CONSOLIDADO) + "</p></div>")
+      : buildEmailHtml(unico);
     return base;
   }
   var quem = consolidadoRemetenteCargo();
@@ -8983,6 +9361,9 @@ function montarPreviaEmail(entradas, reports) {
     cargo: quem.cargo });
   base.assunto = consolidado.assunto;
   base.corpo = consolidado.corpo;
+  base.corpoHtml = buildConsolidadoHtml(reports, {
+    anexarPdfs: c.anexarPdfs, remetente: quem.remetente,
+    cargo: quem.cargo });
   base.destinatarios = consolidado.destinatarios;
   return base;
 }
@@ -9003,6 +9384,7 @@ function previaEmailAtual() {
         return nome.trim();
       }).filter(Boolean),
       assunto: buildSubject(d), corpo: buildEmailBody(d),
+      corpoHtml: buildEmailHtml(d),
       carregando: false, erro: "" };
   }
   garantirSelecaoConsolidado(consolidadoEntradas());
@@ -10075,7 +10457,7 @@ function montarHtml(d) {
     'placeholder="Preencha o report e toque em “Gerar descrição” — ou escreva a descrição aqui.">' + esc(d.descricaoPosto) + "</textarea>" +
     '<p class="small-dim" style="margin:.5rem 0 0">A descrição é montada neste aparelho, a partir do que você preencheu (sem o registro no UIM). Revise e edite o texto gerado antes de salvar. Preenchida, ela entra no e-mail e no PDF logo após as verificações realizadas; vazia, a seção não aparece.</p>';
   html += sectionHtml("4", "Descrição do Posto", "var(--blue-247)",
-    "Descrição geral da verificação no posto, gerada a partir do resumo, das verificações, ocorrências, paradas, segurança e pendências — sem o registro no UIM.",
+    "Descritivo para ajudar no registro do UIM, gerado só com o relevante — tubos liberados, pendentes, não acompanhados, corte, não conformidades, ocorrências, paradas, segurança e pendências. Sem planta, posto e matérias-primas, que você já escolhe no UIM.",
     "", descricao);
   /* 5 Ocorrências */
   html += sectionHtml("5", "Ocorrências / não conformidades — " + plantaAreaCurta(d) + " · " + normalizarPosto(d.posto, d), "var(--danger)",
@@ -10196,10 +10578,10 @@ function montarHtml(d) {
       ? '<p class="warn-box" role="alert">Aviso de mistura: esta prévia ' +
         "reúne reports de datas/turnos diferentes. Confira se é isso " +
         "mesmo antes de enviar.</p>" : "") +
-    '<pre class="email-body" id="email-body">' + esc(previa.corpo) + "</pre>" +
+    '<div class="email-body email-rich" id="email-body">' + (previa.corpoHtml || emailTextoParaHtml(previa.corpo)) + "</div>" +
     '<p class="small-dim" style="margin:.8rem 0 0">Trechos entre [colchetes] ainda estão sem preencher.' +
     (state.isExample ? " Este é o exemplo fictício; o PDF sai rotulado como exemplo." : "") +
-    " O envio é manual, pelo seu e-mail corporativo: copie o texto, cole na mensagem para os destinatários e anexe o PDF de cada posto. Nada é enviado automaticamente, e o registro no UIM é feito à parte.</p>" +
+    " O envio é manual, pelo seu e-mail corporativo: copie o e-mail formatado (títulos em negrito e tabelas), cole na mensagem para os destinatários e anexe o PDF de cada posto. Nada é enviado automaticamente, e o registro no UIM é feito à parte.</p>" +
     previaPdfsHtml(previa) +
     "</div></div></div></div>";
   return html;
@@ -10575,7 +10957,7 @@ function updateDerived() {
   var subject = document.getElementById("email-subject");
   if (subject) subject.textContent = previa.assunto;
   var body = document.getElementById("email-body");
-  if (body) body.textContent = previa.corpo;
+  if (body) body.innerHTML = previa.corpoHtml || emailTextoParaHtml(previa.corpo);
   var stats = document.getElementById("tube-stats");
   if (stats) stats.innerHTML = verificacaoStatsHtml(d);
   var title = document.getElementById("page-title");
@@ -10884,6 +11266,41 @@ function warningsText(d) {
       r.duplicados.join(", "));
   }
   return parts.length ? " Atenção: " + parts.join(", ") + " — confira os trechos entre [colchetes]." : "";
+}
+function copyEmailRich(html, text) {
+  if (navigator.clipboard && navigator.clipboard.write &&
+      typeof ClipboardItem !== "undefined") {
+    var item = new ClipboardItem({
+      "text/html": new Blob([html], { type: "text/html" }),
+      "text/plain": new Blob([text], { type: "text/plain" })
+    });
+    return navigator.clipboard.write([item]).then(function () {
+      return true;
+    }).catch(function () {
+      return legacyCopyRich(html, text) || copyText(text);
+    });
+  }
+  var legado = legacyCopyRich(html, text);
+  return legado ? Promise.resolve(true) : copyText(text);
+}
+function legacyCopyRich(html, text) {
+  var div = document.createElement("div");
+  div.contentEditable = "true";
+  div.innerHTML = html;
+  div.style.position = "fixed";
+  div.style.left = "-9999px";
+  div.style.opacity = "0";
+  document.body.appendChild(div);
+  var range = document.createRange();
+  range.selectNodeContents(div);
+  var selection = window.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+  var copied = false;
+  try { copied = document.execCommand("copy"); } catch (e) { copied = false; }
+  selection.removeAllRanges();
+  div.remove();
+  return copied || legacyCopy(text);
 }
 function copyText(text) {
   if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -12040,7 +12457,7 @@ document.addEventListener("click", function (event) {
           "na prévia, antes de copiar.");
         return;
       }
-      copyText(previa.corpo).then(function (ok) {
+      copyEmailRich(previa.corpoHtml || emailTextoParaHtml(previa.corpo), previa.corpo).then(function (ok) {
         if (!ok) {
           setNotice("Não foi possível copiar automaticamente neste aparelho. Selecione o texto na prévia do e-mail e copie manualmente.");
           return;
