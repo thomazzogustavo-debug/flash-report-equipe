@@ -1074,6 +1074,8 @@ var NOTA_ANEXO_CONSOLIDADO = "Relatórios em PDF por posto em anexo.";
 var MAX_FOTOS = 12;
 var LS_HISTORY = "flashReportEquipe.history.v1";
 var LS_DRAFT = "flashReportEquipe.draft.v1";
+var LS_RASCUNHOS_ANTERIORES =
+  "flashReportEquipe.rascunhosAnteriores.v1";
 var LS_PREFS = "flashReportEquipe.prefs.v1";
 var LS_QUEUE = "flashReportEquipe.serverQueue.v1";
 var LS_PROJECTS = "flashReportEquipe.projects.v1";
@@ -4203,6 +4205,31 @@ historyReports = historyReports.map(function (r) {
 }).sort(function (a, b) {
   return (b.reportDate + (b.savedAt || "")).localeCompare(a.reportDate + (a.savedAt || ""));
 });
+/* Rascunhos de sessões anteriores: preservados para continuar pelo
+   Histórico, mas nunca abertos automaticamente ao entrar/recarregar.
+   A tela inicial é sempre Montar Report. */
+var rascunhosAnteriores = lsGet(LS_RASCUNHOS_ANTERIORES);
+if (!Array.isArray(rascunhosAnteriores)) rascunhosAnteriores = [];
+rascunhosAnteriores = rascunhosAnteriores.map(function (item) {
+  var bruto = item && item.draft ? item.draft : item;
+  return bruto ? normalizeDraft(bruto) : null;
+}).filter(Boolean).slice(0, 10);
+function salvarRascunhosAnteriores() {
+  return lsSet(LS_RASCUNHOS_ANTERIORES,
+    rascunhosAnteriores.map(function (draft) { return { draft: draft }; }));
+}
+function arquivarRascunhoAnterior(draft) {
+  if (!draft) return false;
+  var normalizado = normalizeDraft(clone(draft));
+  if (!draftHasContent(normalizado)) return false;
+  var assinatura = JSON.stringify(normalizado);
+  rascunhosAnteriores = rascunhosAnteriores.filter(function (item) {
+    return JSON.stringify(item) !== assinatura;
+  });
+  rascunhosAnteriores.unshift(normalizado);
+  rascunhosAnteriores = rascunhosAnteriores.slice(0, 10);
+  return salvarRascunhosAnteriores();
+}
 
 var state = {
   tab: "novo",
@@ -4282,11 +4309,13 @@ function expandedForTubos(tubos) {
 (function initDraft() {
   var savedDraft = lsGet(LS_DRAFT);
   if (savedDraft && savedDraft.draft) {
-    state.draft = normalizeDraft(savedDraft.draft);
-    state.isExample = false;
-    state.expanded = expandedForTubos(state.draft.tubos);
-    if (state.expanded.size === 0 && !ehExtrusora(state.draft)) state.expanded.add(0);
-  } else if (historyReports.length === 0 && !prefs.seenExample) {
+    /* Não reabre o report anterior: guarda como rascunho anterior,
+       acessível pelo Histórico, e começa em Montar Report. */
+    arquivarRascunhoAnterior(savedDraft.draft);
+    try { localStorage.removeItem(LS_DRAFT); } catch (e) { /* segue */ }
+  }
+  if (historyReports.length === 0 && rascunhosAnteriores.length === 0 &&
+      !prefs.seenExample) {
     state.draft = exampleDraft();
     state.isExample = true;
     state.expanded = new Set([0]);
@@ -4705,7 +4734,9 @@ function verificarAuth() {
       state.authChecked = true;
       state.precisaPrimeiroAcesso = !!data.precisa_primeiro_acesso;
       state.authUser = data.usuario || null;
-      if (state.authUser && authEhGestor()) state.tab = "consulta";
+      /* Entrar/recarregar abre Montar Report (gestor: Consulta).
+         NC/report anterior não reabrem sozinhos. */
+      state.tab = state.authUser && authEhGestor() ? "consulta" : "novo";
       aplicarNomeCadastro(false);
       aplicarPlantaAreaCadastro(false);
       if (state.nc) {
@@ -4932,8 +4963,9 @@ function loginHtml() {
 function limparHistoricoLocal() {
   historyReports = [];
   localNcs = [];
+  rascunhosAnteriores = [];
   [LS_HISTORY, LS_QUEUE, LS_NCS, LS_NC_QUEUE, LS_NC_DRAFT,
-   LS_DRAFT].forEach(function (key) {
+   LS_DRAFT, LS_RASCUNHOS_ANTERIORES].forEach(function (key) {
     try { localStorage.removeItem(key); } catch (e) { /* segue */ }
   });
   state.nc = null;
@@ -5747,7 +5779,8 @@ function serverConfigHtml() {
    também no serviço (POST /nao-conformidades, upsert por client_id).
    Servidor fora: fila LS_NC_QUEUE, reenviada ao abrir a lista de NCs
    no Histórico e ao carregar a página. O rascunho da tela fica em
-   LS_NC_DRAFT para não perder o preenchimento ao recarregar. */
+   LS_NC_DRAFT para não perder o preenchimento ao recarregar; ao
+   recarregar, abre Montar Report e o rascunho fica no Histórico. */
 function ncNivelValido(valor) {
   return NC_NIVEIS.indexOf(valor) >= 0 ? valor : "";
 }
@@ -5888,7 +5921,9 @@ function clearNcDraft() {
     state.nc = normalizeNc(saved.nc);
     state.ncVolta = ["novo", "historico", "consulta"].indexOf(saved.volta) >= 0
       ? saved.volta : "novo";
-    state.tab = "nc";
+    /* Preserva o rascunho, sem abrir a NC automaticamente: a
+       abertura é Montar Report e a NC fica acessível no Histórico. */
+    state.tab = "novo";
   }
 })();
 function proximoNumeroNc(ano) {
@@ -6738,7 +6773,25 @@ function historicoNcHtml() {
     " resolvida(s) (Minor)" +
     (fila ? " · " + fila + " aguardando reenvio ao servidor" : "") +
     ". Documento para anexar no sistema oficial da fábrica.</p></div></div>";
-  if (localNcs.length === 0) {
+  var ncRascunho = state.nc && !localNcs.some(function (nc) {
+    return nc.client_id === state.nc.client_id;
+  }) ? state.nc : null;
+  if (ncRascunho) {
+    html += '<article class="hist-item"><p class="hist-title">' +
+      "Rascunho de NC preservado · " +
+      esc(ncRascunho.numero || "sem número") + " · " +
+      esc(ncRascunho.titulo || "Sem título") + "</p>" +
+      '<p class="small-dim" style="margin:.35rem 0 0">' +
+      esc(plantaAreaCurta(ncRascunho)) + " · " +
+      esc(normalizarPosto(ncRascunho.posto, ncRascunho)) +
+      (ncRascunho.item ? " · " + esc(ncRascunho.item) : "") +
+      ". Não abriu automaticamente ao entrar.</p>" +
+      '<div class="row" style="margin-top:.75rem">' +
+      '<button type="button" class="btn btn-sm btn-primary" ' +
+      'data-action="nc-abrir-rascunho">Continuar rascunho da NC</button>' +
+      "</div></article>";
+  }
+  if (localNcs.length === 0 && !ncRascunho) {
     html += '<p class="small-dim" style="margin:0">Nenhuma não ' +
       "conformidade registrada neste aparelho. Num item não conforme " +
       "do report, toque em “Registrar não conformidade”.</p>";
@@ -9023,6 +9076,35 @@ function headerSummary(d) {
     (d.senderName.trim() ? " · " + esc(d.senderName.trim()) : "") +
     (d.projeto && d.projeto.trim() ? " · " + esc(d.projeto.trim()) : "");
 }
+function historicoRascunhosHtml() {
+  if (!rascunhosAnteriores.length) return "";
+  var html = '<section class="card" style="margin-top:1rem">' +
+    '<div class="section-head"><span class="section-num" ' +
+    'aria-hidden="true">R</span><div style="flex:1 1 auto;min-width:0">' +
+    '<h2 class="section-title">Rascunhos anteriores (' +
+    rascunhosAnteriores.length + ')</h2>' +
+    '<p class="section-hint">Preservados neste aparelho, sem abrir ' +
+    "automaticamente ao entrar. Continue só quando quiser.</p></div></div>";
+  html += rascunhosAnteriores.map(function (draft, indice) {
+    var posto = normalizarPosto(draft.posto, draft);
+    return '<article class="hist-item"><p class="hist-title">' +
+      esc(formatDate(draft.reportDate)) + " · " +
+      esc(plantaAreaCurta(draft)) + " · " + esc(posto) +
+      " · Turno " + esc(draft.shiftLetter || "") +
+      (draft.senderName && draft.senderName.trim()
+        ? " · " + esc(draft.senderName.trim()) : "") + "</p>" +
+      '<p class="hist-resumo">' +
+      esc((draft.resumo || "").trim() || "Rascunho de report preservado.") +
+      '</p><div class="row" style="margin-top:.75rem;gap:.5rem;flex-wrap:wrap">' +
+      '<button type="button" class="btn btn-sm btn-primary" ' +
+      'data-action="rascunho-continuar" data-index="' + indice +
+      '">Continuar rascunho</button>' +
+      '<button type="button" class="btn btn-sm btn-danger" ' +
+      'data-action="rascunho-descartar" data-index="' + indice +
+      '">Descartar</button></div></article>';
+  }).join("");
+  return html + "</section>";
+}
 function historicoHtml() {
   var reports = historyReports;
   var shifts = [];
@@ -9052,7 +9134,7 @@ function historicoHtml() {
   }).length;
   var pendenciasUltimo = reports.length
     ? reports[0].pendencias.filter(function (p) { return p.texto.trim() !== ""; }).length : 0;
-  var html = '<div>' + historicoNcHtml() +
+  var html = '<div>' + historicoRascunhosHtml() + historicoNcHtml() +
     '<p class="info-strip">' +
     "<strong>Histórico:</strong> os reports salvos ficam só neste celular/computador, " +
     "neste navegador. Eles não são compartilhados com a equipe nem com os gestores — para enviar, " +
@@ -10338,6 +10420,37 @@ document.addEventListener("click", function (event) {
       persistNcDraft(true);
       copiarResumoNc(state.nc);
     }
+  } else if (action === "nc-abrir-rascunho") {
+    if (state.nc) abrirNc(state.nc, "historico");
+  } else if (action === "rascunho-continuar") {
+    var indiceRascunho = Number(el.getAttribute("data-index"));
+    var rascunho = rascunhosAnteriores[indiceRascunho];
+    if (!rascunho) return;
+    if (!state.isExample && draftHasContent(state.draft)) {
+      arquivarRascunhoAnterior(state.draft);
+    }
+    rascunhosAnteriores = rascunhosAnteriores.filter(function (item) {
+      return item !== rascunho;
+    });
+    salvarRascunhosAnteriores();
+    state.draft = normalizeDraft(clone(rascunho));
+    state.isExample = false;
+    state.verificacaoEditadaAposSalvar = false;
+    consolidadoResetar();
+    state.confirmPostoChange = null;
+    state.confirmAreaChange = null;
+    state.expanded = expandedForTubos(state.draft.tubos);
+    if (state.expanded.size === 0 && !ehExtrusora(state.draft)) {
+      state.expanded.add(0);
+    }
+    state.tab = "novo";
+    setNotice("Rascunho anterior continuado em Montar Report.");
+    autosaveDraft();
+    window.scrollTo(0, 0);
+  } else if (action === "rascunho-descartar") {
+    rascunhosAnteriores.splice(Number(el.getAttribute("data-index")), 1);
+    salvarRascunhosAnteriores();
+    setNotice("Rascunho anterior descartado deste aparelho.");
   } else if (action === "nc-abrir-local" || action === "nc-pdf-local" ||
              action === "nc-copiar-local") {
     var ncLocal = null;
