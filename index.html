@@ -361,7 +361,8 @@ var POSTOS = [
     itemDef("Magnetismo Residual")
   ] },
   { nome: "Saída de Fábrica", tipo: "tubos", itens: [
-    itemDef("Visual do Cutback"), itemDef("FBE Tail"),
+    itemDef("Luminosidade"), itemDef("Visual do Cutback"),
+    itemDef("FBE Tail"),
     itemDef("FBE Tail + Aço Escovado"), itemDef("Ângulo do Chanfro"),
     itemDef("Ângulo do Bisel"), itemDef("Limpeza Interna"),
     itemDef("Chapelona Interna"), itemDef("End Seal Tape"),
@@ -611,13 +612,56 @@ function defDePostoConfig(cfg) {
       return itemDef(nome, false);
     }) };
 }
+/* Checklist histórico da Saída/Inspeção antes da Luminosidade
+   (11 itens): report antigo preserva esse snapshot; snapshot de
+   outro posto (ex.: Entrada gravado num report da Saída por troca
+   de posto) é contaminação e nunca manda no checklist oficial. */
+function itensSaidaAtual() {
+  return POSTOS.filter(function (def) {
+    return def.nome === POSTO_PADRAO;
+  })[0].itens.map(function (i) { return i.nome; });
+}
+function itensSaidaAntiga() { return itensSaidaAtual().slice(1); }
+function listasIguais(a, b) {
+  return a.length === b.length && a.every(function (item, i) {
+    return item === b[i];
+  });
+}
+function snapshotHistoricoSaida(nome, ctx, snap) {
+  if (!listasIguais(snap, itensSaidaAntiga())) return false;
+  var pa = ctx && typeof ctx === "object" ? plantaAreaDe(ctx) : null;
+  return (nome === POSTO_PADRAO && (!pa || areaEhRev06(pa.area))) ||
+    (nome === POSTO_SAKARYA && pa && areaEhSakarya(pa.area, pa.planta));
+}
+function postoOficialFabrica(nome, ctx) {
+  var pa = ctx && typeof ctx === "object" ? plantaAreaDe(ctx) : null;
+  if (pa && areaEhSakarya(pa.area, pa.planta)) {
+    return nome === POSTO_SAKARYA;
+  }
+  if (!pa || areaEhRev06(pa.area)) {
+    return POSTOS.some(function (def) { return def.nome === nome; });
+  }
+  return false;
+}
+function itemDeOutroPostoOficial(nome, itensAtuais) {
+  var canonico = nomeItemCanonico(nome);
+  if (itensAtuais.indexOf(nome) >= 0 ||
+      itensAtuais.indexOf(canonico) >= 0) return false;
+  return POSTOS.some(function (def) {
+    return def.itens.some(function (i) {
+      return i.nome === nome || i.nome === canonico;
+    });
+  });
+}
 function postoDef(nome, ctx) {
   nome = String(nome || "").trim();
   var pa = ctx && typeof ctx === "object" ? plantaAreaDe(ctx) : null;
   /* Snapshot do próprio report/NC manda: config nova não reescreve
      report antigo de outra área. */
   var snap = snapshotItens(ctx);
-  if (snap.length && (!nome || !ctx.posto || nome === ctx.posto)) {
+  if (snap.length && (!nome || !ctx.posto || nome === ctx.posto) &&
+      (!postoOficialFabrica(nome || ctx.posto, ctx) ||
+       snapshotHistoricoSaida(nome || ctx.posto, ctx, snap))) {
     var semSnap = snapshotSemTubos(ctx);
     return defDePostoConfig({ nome: nome || ctx.posto || POSTO_PADRAO,
       itens: snap,
@@ -1119,8 +1163,12 @@ function normalizeEntries(raw, posto, ctx) {
     }
     return normalizeEntry(found, item);
   });
-  /* Item gravado que não está na config atual (outra área/report
-     antigo) não some em silêncio: entra no fim, como estava. */
+  /* Item fora do checklist do posto: em branco nunca entra (era a
+     contaminação ao trocar de posto: itens da Entrada apareciam na
+     Saída/Inspeção). Item de outro posto oficial também não entra,
+     mesmo preenchido — a troca de posto limpa o incompatível, como
+     a confirmação promete. Só item customizado preenchido de
+     report antigo é preservado no fim, para não perder marcação. */
   lista.forEach(function (entry) {
     var nome = entry && String(entry.item || "").trim();
     if (!nome) return;
@@ -1128,8 +1176,27 @@ function normalizeEntries(raw, posto, ctx) {
     var conhecido = itens.some(function (item) {
       return item === nome || item === canonico;
     }) || normalizados.some(function (e) { return e.item === nome; });
-    if (!conhecido) normalizados.push(normalizeEntry(entry, nome));
+    if (conhecido || itemDeOutroPostoOficial(nome, itens)) return;
+    var normalizada = normalizeEntry(entry, nome);
+    if (entryPreenchida(normalizada)) normalizados.push(normalizada);
   });
+  /* Report antigo da Saída/Inspeção sem Luminosidade: item novo
+     entra Não Aplicável, sem virar checklist incompleto. */
+  if (listasIguais(itens, itensSaidaAtual())) {
+    var nomesBrutos = lista.map(function (entry) {
+      return nomeItemCanonico(entry && entry.item);
+    });
+    var temAntigo = itensSaidaAntiga().some(function (item) {
+      return nomesBrutos.indexOf(item) >= 0;
+    });
+    if (temAntigo && nomesBrutos.indexOf("Luminosidade") === -1) {
+      normalizados.forEach(function (entry) {
+        if (entry.item === "Luminosidade" && !entry.status) {
+          entry.status = "nao_aplicavel";
+        }
+      });
+    }
+  }
   atualizarPontoOrvalho(normalizados, posto, ctx);
   return normalizados;
 }
@@ -1300,10 +1367,12 @@ function normalizeDraft(raw) {
   d.posto = normalizarPosto(raw.posto || raw.station, raw);
   /* Snapshot do checklist: o gravado no report; sem ele, o da área;
      sem config da área, as chaves do checklist/parâmetros gravados. */
-  d.posto_items = snapshotItens(raw);
-  if (!d.posto_items.length) {
-    d.posto_items = itensDoPosto(d.posto, d);
-  }
+  /* Snapshot só vale se for do posto/área (histórico da Saída ou
+     área customizada); snapshot contaminado de outro posto é
+     reparado para o checklist oficial do posto atual. */
+  d.posto_items = itensDoPosto(d.posto,
+    Object.assign({}, raw, { planta: d.planta, area: d.area,
+      posto: d.posto, posto_items: snapshotItens(raw) }));
   if (!d.posto_items.length) {
     var fonteItens = null;
     if (Array.isArray(raw.tubos) && raw.tubos.length) {
@@ -1343,7 +1412,8 @@ function normalizeDraft(raw) {
        para o report antigo não perder item ao reabrir/salvar. */
     d.tubos.forEach(function (tubo) {
       tubo.itens.forEach(function (entry) {
-        if (d.posto_items.indexOf(entry.item) === -1) {
+        if (d.posto_items.indexOf(entry.item) === -1 &&
+            !itemDeOutroPostoOficial(entry.item, d.posto_items)) {
           d.posto_items.push(entry.item);
         }
       });
@@ -5366,9 +5436,7 @@ function normalizeNc(raw) {
       : (raw.planta_id != null ? raw.planta_id : null),
     area_id: raw.area_id != null ? raw.area_id : null,
     posto: normalizarPosto(raw.posto, raw),
-    posto_items: snapshotItens(raw).length
-      ? snapshotItens(raw)
-      : itensDoPosto(normalizarPosto(raw.posto, raw), raw),
+    posto_items: itensDoPosto(normalizarPosto(raw.posto, raw), raw),
     sem_tubos: snapshotSemTubos(raw) === null
       ? semTubosPosto(normalizarPosto(raw.posto, raw), raw)
       : snapshotSemTubos(raw),
