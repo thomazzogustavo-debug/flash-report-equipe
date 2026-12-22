@@ -3271,6 +3271,61 @@ function auditoriaPdfSection(pdf, nextSectionNumber, obj) {
   pdf.paragraph("O original e as versões anteriores ficam preservados " +
     "na auditoria do servidor.", { size: 8.5, leading: 12 });
 }
+/* Quadro inicial do PDF em duas colunas equilibradas: a lista
+   ordenada de pares [rótulo, valor] é distribuída em pares por
+   linha (1|2, 3|4, ...), preservando a ordem de leitura e o
+   último item no fim. Larguras dimensionadas para rótulos longos
+   ("Dimensões Nominais:", "Horário da verificação:") não colarem
+   nos valores. */
+function drawMetaBox(pdf, meta) {
+  var colW = [106, 150, 108, 123.28], padL = 7, padR = 4;
+  var rows = [];
+  for (var i = 0; i < meta.length; i += 2) {
+    rows.push([meta[i], meta[i + 1] || null]);
+  }
+  var prepared = rows.map(function (row) {
+    return row.map(function (pair, col) {
+      if (!pair) return null;
+      var labelW = colW[col * 2] - padL - padR;
+      var valueW = colW[col * 2 + 1] - padL - padR;
+      return {
+        label: wrapText(pair[0], labelW, 8.8, true),
+        value: wrapText(pair[1], valueW, 9.3, false)
+      };
+    });
+  });
+  var rowHeights = prepared.map(function (row) {
+    var lines = 1;
+    row.forEach(function (cell) {
+      if (cell) lines = Math.max(lines, cell.label.length, cell.value.length);
+    });
+    return lines * 13.2 + 5;
+  });
+  var metaHeight = rowHeights.reduce(function (a, b) { return a + b; }, 0) + 8;
+  pdf.ensure(metaHeight + 8);
+  var metaTop = pdf.y;
+  pdf.rect(MARGIN, metaTop, CONTENT_W, metaHeight, BOX_BG);
+  pdf.strokeRect(MARGIN, metaTop, CONTENT_W, metaHeight, GRID_LINE, 0.7);
+  var dividerX = MARGIN + colW[0] + colW[1];
+  pdf.line(dividerX, metaTop - 5, dividerX, metaTop - metaHeight + 5, GRID_LINE, 0.5);
+  var rowY = metaTop - 4;
+  prepared.forEach(function (row, r) {
+    var textY = rowY - 10;
+    row.forEach(function (cell, col) {
+      if (!cell) return;
+      var labelX = MARGIN + (col ? colW[0] + colW[1] : 0) + padL;
+      var valueX = labelX + colW[col * 2];
+      cell.label.forEach(function (line, li) {
+        pdf.text(labelX, textY - li * 13.2, line, 8.8, "F2", BLUE_295);
+      });
+      cell.value.forEach(function (line, li) {
+        pdf.text(valueX, textY - li * 13.2, line, 9.3, "F1", INK);
+      });
+    });
+    rowY -= rowHeights[r];
+  });
+  pdf.y = metaTop - metaHeight - 12;
+}
 function buildFlashReportPdf(report, isExample, photos) {
   photos = photos || [];
   var pdf = new PdfBuilder();
@@ -3299,10 +3354,6 @@ function buildFlashReportPdf(report, isExample, photos) {
     ["Verificador:", report.senderName.trim() || "[seu nome]"],
     ["Setor:", report.senderRole.trim() || "Verificação e Controle"]
   ];
-  if (horarioVerificacaoTexto(report)) {
-    meta.push(["Horário da verificação:",
-      horarioVerificacaoTexto(report).split(": ").slice(1).join(": ")]);
-  }
   [["Projeto:", report.projeto], ["Cliente:", report.cliente],
    ["Dimensões Nominais:", report.dimensoesNominais]].forEach(function (pair) {
     if (String(pair[1] || "").trim()) meta.push([pair[0], String(pair[1]).trim()]);
@@ -3312,22 +3363,12 @@ function buildFlashReportPdf(report, isExample, photos) {
       (corrigidoPorAdmin(report)
         ? " · Corrigido pelo administrador (ver histórico)" : "")]);
   }
-  var metaPad = 12, metaLabelW = 108;
-  var metaLines = meta.map(function (pair) { return wrapText(pair[1], CONTENT_W - metaPad * 2 - metaLabelW, 10); });
-  var metaHeight = metaLines.reduce(function (sum, lines) { return sum + Math.max(1, lines.length); }, 0) * 14.5 + metaPad * 2 - 4;
-  pdf.ensure(metaHeight + 8);
-  var metaTop = pdf.y;
-  pdf.rect(MARGIN, metaTop, CONTENT_W, metaHeight, BOX_BG);
-  pdf.strokeRect(MARGIN, metaTop, CONTENT_W, metaHeight, GRID_LINE, 0.7);
-  var metaY = metaTop - metaPad - 6;
-  meta.forEach(function (pair, i) {
-    metaLines[i].forEach(function (line, li) {
-      if (li === 0) pdf.text(MARGIN + metaPad, metaY, pair[0], 10, "F2", BLUE_295);
-      pdf.text(MARGIN + metaPad + metaLabelW, metaY, line, 10, "F1", INK);
-      metaY -= 14.5;
-    });
-  });
-  pdf.y = metaTop - metaHeight - 12;
+  /* Horário da verificação fecha o quadro (último item). */
+  if (horarioVerificacaoTexto(report)) {
+    meta.push(["Horário da verificação:",
+      horarioVerificacaoTexto(report).split(": ").slice(1).join(": ")]);
+  }
+  drawMetaBox(pdf, meta);
   var hasOcorrencia = report.ocorrencias.trim() !== "" && !/^\s*sem ocorr[êe]ncias?\b/i.test(report.ocorrencias);
   var ocorrenciaLabel = report.ocorrencias.trim() === "" ? "Não preenchido"
     : hasOcorrencia ? "Com ocorrência" : "Sem ocorrências";
@@ -3683,26 +3724,7 @@ function buildNcPdf(ncOriginal, photos) {
       (corrigidoPorAdmin(nc)
         ? " · Corrigido pelo administrador (ver histórico)" : "")]);
   }
-  var metaPad = 12, metaLabelW = 118;
-  var metaLines = meta.map(function (pair) {
-    return wrapText(pair[1], CONTENT_W - metaPad * 2 - metaLabelW, 10);
-  });
-  var metaHeight = metaLines.reduce(function (sum, lines) {
-    return sum + Math.max(1, lines.length);
-  }, 0) * 14.5 + metaPad * 2 - 4;
-  pdf.ensure(metaHeight + 8);
-  var metaTop = pdf.y;
-  pdf.rect(MARGIN, metaTop, CONTENT_W, metaHeight, BOX_BG);
-  pdf.strokeRect(MARGIN, metaTop, CONTENT_W, metaHeight, GRID_LINE, 0.7);
-  var metaY = metaTop - metaPad - 6;
-  meta.forEach(function (pair, i) {
-    metaLines[i].forEach(function (line, li) {
-      if (li === 0) pdf.text(MARGIN + metaPad, metaY, pair[0], 10, "F2", BLUE_295);
-      pdf.text(MARGIN + metaPad + metaLabelW, metaY, line, 10, "F1", INK);
-      metaY -= 14.5;
-    });
-  });
-  pdf.y = metaTop - metaHeight - 12;
+  drawMetaBox(pdf, meta);
   var minor = nc.classificacao === "resolvida_minor";
   var statusBoxes = [
     { label: "Classificação", value: ncClassificacaoRotulo(nc),
