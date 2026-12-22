@@ -315,7 +315,7 @@
    para "mesma-origem": servidor pré-configurado, sem digitar endereço. */
 window.__FLASH_REPORT_SERVIDOR__ = "";
 window.__DPV_VERSAO_SERVIDOR__ = "";
-var DPV_VERSAO = "2026.12.22.3";
+var DPV_VERSAO = "2026.12.22.4";
 /* ================= Constantes dos postos =================
    Cada posto tem seu checklist próprio, com nome limpo na tela (sem
    selo). Todo item pode ser marcado "Não Aplicável"
@@ -704,6 +704,10 @@ function normalizarPostoConfig(raw) {
   return { nome: nome,
     itens: itensConfigLista(raw.itens || raw.items || raw.posto_items ||
       raw.checklist),
+    unidades: (raw.unidades && typeof raw.unidades === "object")
+      ? raw.unidades : {},
+    situacoes_especiais: Array.isArray(raw.situacoes_especiais)
+      ? raw.situacoes_especiais : [],
     sem_tubos: semTubos, tipo: semTubos ? "parametros" : "tubos" };
 }
 function postosRev06Config() {
@@ -4062,8 +4066,17 @@ function carregarConfigLocal() {
 function postosTextoDeArea(area) {
   var postos = area ? postosDaArea(area.nome, area.planta, area) : [];
   return postos.map(function (cfg) {
-    return cfg.nome + " | " + (cfg.itens || []).join(", ") +
+    var itens = (cfg.itens || []).map(function (item) {
+      var unidade = (cfg.unidades || {})[item];
+      return unidade ? item + " [" + unidade + "]" : item;
+    }).join(", ");
+    var linha = cfg.nome + " | " + itens +
       (cfg.sem_tubos ? " | sem tubos" : "");
+    if ((cfg.situacoes_especiais || []).length) {
+      linha += (cfg.sem_tubos ? " | " : " |  | ") +
+        "situações: " + cfg.situacoes_especiais.join(", ");
+    }
+    return linha;
   }).join("\n");
 }
 /* Formato simples, uma linha por posto:
@@ -4078,11 +4091,28 @@ function parsePostosTexto(texto) {
     });
     var nome = partes[0] || "";
     if (!nome) return;
-    var itens = (partes[1] || "").split(/[,;]/).map(function (item) {
-      return item.trim();
-    }).filter(Boolean);
-    var semTubos = /sem[ _-]?tubos|par[aâ]metros/i.test(partes[2] || "");
-    postos.push({ nome: nome, itens: itens, sem_tubos: semTubos,
+    var itens = [];
+    var unidades = {};
+    (partes[1] || "").split(/[,;]/).forEach(function (item) {
+      var m = item.trim().match(/^(.*?)\s*\[([^\]]+)\]\s*$/);
+      if (m && m[1].trim()) {
+        itens.push(m[1].trim());
+        unidades[m[1].trim()] = m[2].trim();
+      } else if (item.trim()) {
+        itens.push(item.trim());
+      }
+    });
+    var resto = partes.slice(2).join(" | ");
+    var semTubos = /sem[ _-]?tubos|par[aâ]metros/i.test(resto);
+    var situacoes = [];
+    var mSit = resto.match(/situa[cç][oõ]es?\s*:\s*(.+)$/i);
+    if (mSit) {
+      situacoes = mSit[1].split(/[,;]/).map(function (x) {
+        return x.trim();
+      }).filter(Boolean);
+    }
+    postos.push({ nome: nome, itens: itens, unidades: unidades,
+      situacoes_especiais: situacoes, sem_tubos: semTubos,
       tipo: semTubos ? "parametros" : "tubos" });
   });
   return postos;
@@ -4292,6 +4322,12 @@ var state = {
   authForm: { nome: "Gustavo Thomazzo", usuario: "gustavo", senha: "",
     confirmar: "", classificacao: "administrador",
     confirmarSemAdmin: false },
+  /* Criar conta: solicitação pendente de aprovação do administrador.
+     Só existe com servidor; no link sem servidor não há cadastro. */
+  authModo: "entrar", plantasAreasCadastro: [],
+  cadastroForm: { nome: "", usuario: "", senha: "", confirmar: "",
+    area_id: "" },
+  aprovacaoDraft: {},
   senhaForm: { atual: "", nova: "", confirmar: "" },
   usuarios: null, usuariosBusy: false, usuariosMsg: "",
   sobreAberto: false,
@@ -4663,6 +4699,14 @@ function authEhGestor() {
 function authEhAdmin() {
   return !!(state.authUser && state.authUser.role === "administrador");
 }
+/* Aprovador de cadastros: permissão separada da classificação.
+   Pré-configurada para Gustavo, Carlos Henrique Monteiro, Raul
+   Wolf Rego e Felipe Cunha; administrador concede/revoga. */
+function authEhAprovador() {
+  return !!(state.authUser && (authEhAdmin() ||
+    state.authUser.pode_aprovar_cadastros ||
+    state.authUser.can_approve_registrations));
+}
 function nomeCadastro() {
   if (!state.authUser) return "";
   return String(state.authUser.nome ||
@@ -4760,6 +4804,7 @@ function authDepoisLogin(usuario, mensagem) {
   if (serverQueue().length > 0) flushServerQueue(true);
   if (ncQueue().length > 0) flushNcQueue(true);
   if (authEhGestor()) buscarConsulta();
+  if (authEhAprovador()) carregarUsuarios(true);
 }
 function verificarAuth() {
   if (!serverUrl()) { state.authChecked = true; return Promise.resolve(false); }
@@ -4771,6 +4816,7 @@ function verificarAuth() {
         state.authErro = servidorAntigoMensagem(state.serverVersion);
       }
       state.precisaPrimeiroAcesso = !!data.precisa_primeiro_acesso;
+      state.plantasAreasCadastro = data.plantas_areas || [];
       state.authUser = data.usuario || null;
       /* Entrar/recarregar abre Montar Report (gestor: Consulta).
          NC/report anterior não reabrem sozinhos. */
@@ -4789,6 +4835,7 @@ function verificarAuth() {
         if (serverQueue().length > 0) flushServerQueue(true);
         if (ncQueue().length > 0) flushNcQueue(true);
         if (authEhGestor()) buscarConsulta();
+        if (authEhAprovador()) carregarUsuarios(true);
       }
       return !!state.authUser;
     })
@@ -4832,6 +4879,73 @@ function authEntrar(primeiro) {
       render();
     });
 }
+function authSolicitarCadastro() {
+  var f = state.cadastroForm;
+  state.authBusy = true; state.authErro = ""; state.authMsg = "";
+  render();
+  var area = (state.plantasAreasCadastro || []).filter(function (e) {
+    return String(e.area_id) === String(f.area_id);
+  })[0];
+  authPost("/auth/cadastro", { nome: f.nome, usuario: f.usuario,
+    senha: f.senha, confirmar_senha: f.confirmar,
+    plant_id: area ? idNumericoOuNull(area.plant_id) : null,
+    area_id: idNumericoOuNull(f.area_id),
+    planta_area_id: idNumericoOuNull(f.area_id) })
+    .then(function (data) {
+      state.authBusy = false;
+      state.authModo = "entrar";
+      state.authForm.usuario = f.usuario;
+      state.authForm.senha = "";
+      state.cadastroForm = { nome: "", usuario: "", senha: "",
+        confirmar: "", area_id: "" };
+      state.authMsg = data.mensagem;
+      render();
+    })
+    .catch(function (erro) {
+      state.authBusy = false;
+      state.authErro = erro.message;
+      render();
+    });
+}
+function aprovarUsuario(id) {
+  var draft = state.aprovacaoDraft[id] || {};
+  var campoClass = document.getElementById(
+    "aprovacao-classificacao-" + id);
+  var campoArea = document.getElementById("aprovacao-area-" + id);
+  var areaId = campoArea ? campoArea.value : (draft.area_id || "");
+  var area = configAreasFlat().filter(function (e) {
+    return String(e.id) === String(areaId);
+  })[0];
+  state.usuariosBusy = true; state.usuariosMsg = ""; render();
+  authPost("/auth/usuarios/" + id + "/aprovar", {
+    classificacao: campoClass ? campoClass.value
+      : (draft.classificacao || "verificador"),
+    plant_id: area ? idNumericoOuNull(area.plant_id) : null,
+    area_id: idNumericoOuNull(areaId),
+    planta_area_id: idNumericoOuNull(areaId) })
+    .then(function (data) {
+      state.usuariosMsg = data.mensagem;
+      state.usuariosBusy = false;
+      carregarUsuarios();
+    })
+    .catch(function (erro) {
+      state.usuariosBusy = false;
+      state.usuariosMsg = erro.message; render();
+    });
+}
+function recusarUsuario(id) {
+  state.usuariosBusy = true; state.usuariosMsg = ""; render();
+  authPost("/auth/usuarios/" + id + "/recusar", {})
+    .then(function (data) {
+      state.usuariosMsg = data.mensagem;
+      state.usuariosBusy = false;
+      carregarUsuarios();
+    })
+    .catch(function (erro) {
+      state.usuariosBusy = false;
+      state.usuariosMsg = erro.message; render();
+    });
+}
 function authSair() {
   authPost("/auth/logout", {}).catch(function () { return {}; })
     .then(function () {
@@ -4858,14 +4972,29 @@ function authTrocarSenha() {
       state.authBusy = false; state.authErro = erro.message; render();
     });
 }
-function carregarUsuarios() {
-  if (!authEhAdmin()) return;
+function cadastrosPendentes() {
+  return (state.usuarios || []).filter(function (u) {
+    return (u.status_cadastro || u.approval_status) === "pendente";
+  });
+}
+function carregarUsuarios(avisarPendentes) {
+  if (!authEhAprovador()) return;
   if (!state.plantasAreasLoaded) carregarPlantasAreas(false);
   state.usuariosBusy = true; render();
   authJson(serverUrl() + "/auth/usuarios", {})
     .then(function (data) {
       state.usuarios = data.usuarios || [];
-      state.usuariosBusy = false; render();
+      state.usuariosBusy = false;
+      /* Aviso ao administrador ao entrar (sem e-mail externo):
+         contagem no topo e recado com caminho para aprovar. */
+      var pendentes = cadastrosPendentes().length;
+      if (avisarPendentes && pendentes) {
+        setNotice(pendentes + " cadastro(s) aguardando sua " +
+          "aprovação em Usuários da equipe. Defina classificação " +
+          "e Planta/Área de cada um para liberar o acesso.");
+      } else {
+        render();
+      }
     })
     .catch(function (erro) {
       state.usuariosBusy = false; state.usuariosMsg = erro.message; render();
@@ -4948,16 +5077,33 @@ function campoAuth(id, rotulo, tipo, valor, autocomplete) {
 }
 function loginHtml() {
   var primeiro = state.precisaPrimeiroAcesso;
-  var f = state.authForm;
+  var cadastro = !primeiro && state.authModo === "cadastro";
+  var f = cadastro ? state.cadastroForm : state.authForm;
   var inner = '<p class="eyebrow">DPV — Digitalização do Processo de Verificação · versão ' + DPV_VERSAO + '</p>' +
-    '<h1 class="title">' + (primeiro ? "Primeiro acesso" : "Entrar no DPV") + "</h1>" +
+    '<h1 class="title">' + (primeiro ? "Primeiro acesso"
+      : cadastro ? "Criar conta" : "Entrar no DPV") + "</h1>" +
     '<p class="subline">' + (primeiro
-      ? "Crie o primeiro usuário com a classificação e a senha que você definir agora. Não existe senha padrão; guarde essa senha. Por segurança, o recomendado é Administrador."
-      : "Entre com seu usuário da equipe. Verificador realiza verificações; Gestor só consulta/analisa e baixa; Administrador faz tudo e corrige com histórico.") +
+      ? "Crie o primeiro usuário com a classificação e a senha que você definir agora. Não existe senha padrão; guarde essa senha. Por segurança, o recomendado é Administrador. Depois, a equipe solicita cadastro em Criar conta e você aprova."
+      : cadastro
+      ? "Solicite seu cadastro: nome, usuário, senha e sua Planta/Área. O cadastro fica pendente até o administrador aprovar e definir sua classificação (Verificador, Gestor ou Administrador). Antes da aprovação, nenhum dado do sistema é liberado."
+      : "Entre com seu usuário da equipe. Verificador realiza verificações; Gestor só consulta/analisa e baixa; Administrador faz tudo e corrige com histórico. Ainda não tem cadastro? Toque em Criar conta.") +
     "</p>";
+  if (!primeiro) {
+    inner += '<div class="tabs" role="tablist" aria-label="Entrar ou criar conta" style="margin:.8rem 0">' +
+      '<button type="button" class="tab" role="tab" aria-selected="' +
+      (!cadastro) + '" data-action="auth-modo" data-modo="entrar">' +
+      "Entrar</button>" +
+      '<button type="button" class="tab" role="tab" aria-selected="' +
+      cadastro + '" data-action="auth-modo" data-modo="cadastro">' +
+      "Criar conta</button></div>";
+  }
   if (state.authMsg) inner += '<p class="notice" role="status">' + esc(state.authMsg) + "</p>";
   if (state.authErro) inner += '<p class="notice" role="alert">' + esc(state.authErro) + "</p>";
   inner += '<section class="card"><div style="display:grid;gap:.7rem">';
+  if (cadastro) {
+    inner += campoAuth("cadastro-nome", "Nome completo", "text",
+      f.nome, "name");
+  }
   if (primeiro) {
     inner += campoAuth("auth-nome", "Nome completo", "text", f.nome, "name");
     inner += '<div><label class="label" for="auth-classificacao">' +
@@ -4977,23 +5123,46 @@ function loginHtml() {
         ' /><span>Entendi e confirmo: criar sem administrador mesmo assim.</span></label></div>';
     }
   }
-  inner += campoAuth("auth-usuario", "Usuário", "text", f.usuario, "username");
-  inner += campoAuth("auth-senha", primeiro ? "Senha que você vai usar" : "Senha",
-    "password", f.senha, primeiro ? "new-password" : "current-password");
-  if (primeiro) {
-    inner += campoAuth("auth-confirmar", "Confirmar senha", "password",
-      f.confirmar, "new-password");
+  inner += campoAuth(cadastro ? "cadastro-usuario" : "auth-usuario",
+    "Usuário", "text", f.usuario, "username");
+  if (cadastro) {
+    var opcoesArea = (state.plantasAreasCadastro || []).map(
+      function (e) {
+        return '<option value="' + esc(e.area_id) + '"' +
+          (String(f.area_id) === String(e.area_id) ? " selected" : "") +
+          ">" + esc(e.planta_area || e.nome) + "</option>";
+      }).join("");
+    inner += '<div><label class="label" for="cadastro-area">' +
+      "Sua Planta/Área</label>" +
+      '<select class="input" id="cadastro-area">' +
+      '<option value="">Selecione sua Planta/Área</option>' +
+      opcoesArea + "</select>" +
+      '<p class="small-dim" style="margin:.35rem 0 0">O ' +
+      "administrador confere e pode ajustar sua Planta/Área ao " +
+      "aprovar.</p></div>";
+  }
+  inner += campoAuth(cadastro ? "cadastro-senha" : "auth-senha",
+    primeiro || cadastro ? "Senha que você vai usar" : "Senha",
+    "password", f.senha,
+    primeiro || cadastro ? "new-password" : "current-password");
+  if (primeiro || cadastro) {
+    inner += campoAuth(cadastro ? "cadastro-confirmar" : "auth-confirmar",
+      "Confirmar senha", "password", f.confirmar, "new-password");
   }
   inner += '</div><div class="row" style="margin-top:1rem">' +
     '<button type="button" class="btn btn-primary" ' +
     (state.authBusy ? "disabled " : "") + 'data-action="' +
-    (primeiro ? "auth-primeiro" : "auth-login") + '">' +
+    (primeiro ? "auth-primeiro"
+      : cadastro ? "auth-cadastro" : "auth-login") + '">' +
     (state.authBusy ? "Aguarde…" : primeiro
       ? "Criar " + authPapelLabel(f.classificacao) + " e entrar"
-      : "Entrar") +
+      : cadastro ? "Solicitar cadastro" : "Entrar") +
     "</button></div>" +
-    '<p class="small-dim" style="margin:.8rem 0 0">Esqueceu a senha? ' +
-    "Peça ao administrador para redefinir em Usuários. A sessão dura 12 horas.</p>" +
+    '<p class="small-dim" style="margin:.8rem 0 0">' + (cadastro
+      ? "Depois de solicitar, aguarde a aprovação do administrador. " +
+        "Aí é só entrar com o usuário e a senha que você criou aqui."
+      : "Esqueceu a senha? Peça ao administrador para redefinir em " +
+        "Usuários da equipe. A sessão dura 12 horas.") + "</p>" +
     "</section>";
   return '<main class="wrap" style="max-width:34rem">' + inner + "</main>";
 }
@@ -5150,9 +5319,13 @@ function zerarHistoricoHtml(contexto) {
 }
 function contaHtml() {
   if (!serverUrl()) {
-    return '<p class="small-dim" style="margin:.6rem 0 0">Sem servidor ' +
-      "configurado, o DPV funciona sem login, só neste aparelho. " +
-      "Com servidor, o login da equipe é obrigatório.</p>" +
+    return '<p class="small-dim" style="margin:.6rem 0 0"><strong>' +
+      "Cadastro e login ficam no servidor da qualidade.</strong> " +
+      "Este link sem servidor não tem cadastro nem login: funciona " +
+      "sem conta, só neste aparelho, com histórico local. No link " +
+      "do servidor, a primeira tela é Entrar / Criar conta — você " +
+      "solicita o cadastro e o administrador aprova definindo sua " +
+      "classificação e Planta/Área.</p>" +
       zerarHistoricoHtml("sobre");
   }
   if (!state.authUser) return "";
@@ -5426,7 +5599,7 @@ function plantasAreasHtml(prefixo) {
     '<div><label class="label" for="' + prefixo + 'postos">Postos e checklist (uma linha por posto)</label>' +
     '<textarea class="input" id="' + prefixo + 'postos" data-pa-field="postosTexto" rows="6" placeholder="Posto A | Item 1, Item 2&#10;Posto B | Parâmetro 1, Parâmetro 2 | sem tubos">' +
     esc(form.postosTexto) + "</textarea>" +
-    '<p class="small-dim" style="margin:.35rem 0 0">Formato simples: <strong>posto | item1, item2 | sem tubos</strong> (o “sem tubos” é opcional, para posto de parâmetros). Na Rev. 06 e no Retrabalho Sakarya o checklist é fixo e este texto é só leitura do padrão.</p></div>' +
+    '<p class="small-dim" style="margin:.35rem 0 0">Formato: <strong>posto | item1 [unidade], item2 | sem tubos | situações: corte de compressão</strong> (“sem tubos” e “situações” são opcionais; a ordem das linhas e dos itens é a ordem da tela). Somente o administrador gerencia a estrutura; desativar não apaga nada e reports antigos guardam o snapshot da época. Na Rev. 06 e no Retrabalho Sakarya o checklist oficial é fixo.</p></div>' +
     '<label class="consolidado-check"><input type="checkbox" id="' +
     prefixo + 'ativa" data-pa-field="active"' +
     (form.active ? " checked" : "") +
@@ -5469,7 +5642,73 @@ function plantasAreasSobreHtml() {
 
 function usuariosHtml() {
   var f = state.usuarioForm;
-  var inner = '<div style="display:grid;gap:.6rem">' +
+  var pendentes = (state.usuarios || []).filter(function (u) {
+    return (u.status_cadastro || u.approval_status) === "pendente";
+  });
+  var recusados = (state.usuarios || []).filter(function (u) {
+    return (u.status_cadastro || u.approval_status) === "recusado";
+  });
+  var inner = "";
+  if (pendentes.length || recusados.length) {
+    inner += '<h3 style="margin:.2rem 0 .4rem">Cadastros aguardando ' +
+      "aprovação (" + pendentes.length + ")</h3>" +
+      '<p class="small-dim" style="margin:0 0 .6rem">Quem solicitou ' +
+      "em Criar conta ainda não tem acesso a nenhum dado. Defina a " +
+      "classificação e a Planta/Área e aprove — ou recuse.</p>";
+    inner += pendentes.concat(recusados).map(function (u) {
+      var recusado = (u.status_cadastro || u.approval_status) ===
+        "recusado";
+      var draft = state.aprovacaoDraft[u.id] || {};
+      var areaAtual = usuarioPlantaArea(u);
+      var opcoes = configAreasFlat().map(function (e) {
+        return '<option value="' + esc(e.id) + '"' +
+          (String(draft.area_id || areaAtual.area_id) ===
+            String(e.id) ? " selected" : "") + ">" +
+          esc(e.nome) + "</option>";
+      }).join("");
+      return '<article class="card" style="margin:.6rem 0">' +
+        "<strong>" + esc(u.nome) + "</strong> (" + esc(u.username) +
+        ") · solicitou " + esc(areaAtual.planta_area) +
+        (recusado ? " · <strong>recusado</strong>" : " · pendente") +
+        '<div style="display:grid;gap:.6rem;margin-top:.6rem">' +
+        '<div><label class="label" for="aprovacao-classificacao-' +
+        u.id + '">Classificação</label>' +
+        classificacaoOptionsHtml(
+          draft.classificacao || "verificador",
+          "aprovacao-classificacao-" + u.id) + "</div>" +
+        '<div><label class="label" for="aprovacao-area-' + u.id +
+        '">Planta/Área</label><select class="input" ' +
+        'id="aprovacao-area-' + u.id + '">' + opcoes +
+        "</select></div></div>" +
+        '<div class="row" style="gap:.5rem;flex-wrap:wrap;margin-top:.7rem">' +
+        '<button type="button" class="btn btn-sm btn-primary" ' +
+        (state.usuariosBusy ? "disabled " : "") +
+        'data-action="usuario-aprovar" data-id="' + u.id + '">' +
+        (recusado ? "Aprovar mesmo assim" : "Aprovar cadastro") +
+        "</button>" +
+        (recusado ? "" :
+          '<button type="button" class="btn btn-sm" ' +
+          (state.usuariosBusy ? "disabled " : "") +
+          'data-action="usuario-recusar" data-id="' + u.id +
+          '">Recusar</button>') +
+        "</div></article>";
+    }).join("");
+  }
+  if (!authEhAdmin()) {
+    return sectionHtml("§", "Aprovar cadastros", "var(--accent)",
+      "Você pode aprovar/recusar cadastros solicitados, definindo " +
+      "classificação e Planta/Área. Cadastro de usuários e demais " +
+      "configurações ficam com o administrador.",
+      "", (state.usuariosMsg
+        ? '<p class="notice" role="status">' +
+          esc(state.usuariosMsg) + "</p>" : "") +
+      (pendentes.length || recusados.length ? inner
+        : '<p class="small-dim">Nenhum cadastro aguardando ' +
+          "aprovação agora.</p>"));
+  }
+  inner += '<h3 style="margin:.8rem 0 .4rem">Cadastrar usuário ' +
+    "diretamente</h3>" +
+    '<div style="display:grid;gap:.6rem">' +
     campoAuth("usuario-nome", "Nome completo", "text", f.nome, "name") +
     campoAuth("usuario-login", "Usuário", "text", f.usuario, "off") +
     '<div><label class="label" for="usuario-classificacao">Classificação</label>' +
@@ -5494,7 +5733,10 @@ function usuariosHtml() {
   if (state.usuarios === null) {
     lista = '<p class="small-dim">Carregando usuários…</p>';
   } else {
-    lista = state.usuarios.map(function (u) {
+    lista = state.usuarios.filter(function (u) {
+      var st = u.status_cadastro || u.approval_status || "aprovado";
+      return st === "aprovado";
+    }).map(function (u) {
       var botoes = "";
       if (u.id !== state.authUser.id) {
         botoes += '<button type="button" class="btn btn-sm" data-action="usuario-ativo" data-id="' +
@@ -5507,6 +5749,13 @@ function usuariosHtml() {
         u.id + '">Salvar Planta/Área</button>';
       botoes += '<button type="button" class="btn btn-sm" data-action="usuario-redefinir-abrir" data-id="' +
         u.id + '">Redefinir senha</button>';
+      botoes += '<button type="button" class="btn btn-sm" ' +
+        'data-action="usuario-aprovador" data-id="' + u.id +
+        '" data-value="' +
+        (u.pode_aprovar_cadastros ? "0" : "1") + '">' +
+        (u.pode_aprovar_cadastros
+          ? "Revogar aprovação de cadastros"
+          : "Permitir aprovar cadastros") + "</button>";
       var papelSelect = classificacaoOptionsHtml(u.role,
         "usuario-classificacao-" + u.id,
         'data-usuario-papel="' + u.id + '"' +
@@ -5523,6 +5772,11 @@ function usuariosHtml() {
       return '<article class="card" style="margin-top:.7rem"><strong>' + esc(u.nome) +
         "</strong> (" + esc(u.username) + ") · " + esc(authPapelLabel(u.role)) +
         " · " + esc(usuarioPlantaArea(u).planta_area) +
+        (u.pode_aprovar_cadastros
+          ? " · <strong>pode aprovar cadastros</strong>" : "") +
+        (u.aprovado_por
+          ? " · cadastro " + esc(u.approval_decision || "aprovado") +
+            " por " + esc(u.aprovado_por) : "") +
         (u.ativo ? "" : " · desativado") +
         '<div style="margin-top:.6rem"><label class="label" for="usuario-nome-' +
         u.id + '">Nome completo</label>' +
@@ -9365,10 +9619,27 @@ function render() {
       '<button type="button" class="tab" role="tab" aria-selected="' + (state.tab === "projeto") +
       '" data-action="aba" data-tab="projeto">' + icon("clipboard", 18) + " Projetos</button></div>";
     if (state.authUser) {
+      var pendentes = (state.usuarios || []).filter(function (u) {
+        return (u.status_cadastro || u.approval_status) === "pendente";
+      }).length;
       html += '<p class="small-dim">' + esc(state.authUser.nome) + " · " +
         esc(authPapelLabel(state.authUser.role)) + " · " +
         esc(usuarioPlantaArea(state.authUser).planta_area) +
+        (authEhAprovador()
+          ? ' <button type="button" class="link-btn" data-action="aba" data-tab="usuarios">' +
+            (authEhAdmin() ? "Usuários da equipe"
+              : "Aprovar cadastros") +
+            (pendentes ? ' <strong>● ' + pendentes +
+              " cadastro(s) aguardando aprovação</strong>" : "") +
+            "</button>"
+          : "") +
         ' <button type="button" class="link-btn" data-action="auth-sair">Sair</button></p>';
+    } else if (!serverUrl()) {
+      html += '<p class="small-dim">Link sem servidor: sem cadastro ' +
+        "e sem login, histórico só neste aparelho. O cadastro da " +
+        "equipe é no link do servidor da qualidade (Entrar / " +
+        'Criar conta). <button type="button" class="link-btn" ' +
+        'data-action="abrir-sobre">Como funciona o cadastro</button></p>';
     }
   }
   if (state.notice) html += '<p class="notice" role="status">' + esc(state.notice) + "</p>";
@@ -9381,7 +9652,7 @@ function render() {
     : state.tab === "historico" ? historicoHtml()
     : state.tab === "consulta" ? consultaHtml()
     : state.tab === "projeto" ? projetoHtml()
-    : state.tab === "usuarios" && authEhAdmin() ? usuariosHtml()
+    : state.tab === "usuarios" && authEhAprovador() ? usuariosHtml()
     : state.tab === "nc" ? ncHtml() : montarHtml(d);
   html += '<footer class="credit"><div class="credit-row">' +
     '<p class="credit-text">DPV — Digitalização do Processo de Verificação — criado e desenvolvido por <strong>Gustavo Thomazzo</strong>, Verificação e Controle · versão ' + DPV_VERSAO + '</p>' +
@@ -10249,7 +10520,38 @@ document.addEventListener("click", function (event) {
        "sem-pendencias", "uim", "remover-foto"].indexOf(action) !== -1) {
     registrarInteracaoVerificacao();
   }
-  if (action === "auth-login") {
+  if (action === "auth-modo") {
+    state.authModo = el.getAttribute("data-modo") || "entrar";
+    state.authErro = "";
+    render();
+  } else if (action === "auth-cadastro") {
+    authSolicitarCadastro();
+  } else if (action === "abrir-sobre") {
+    state.sobreAberto = true;
+    render();
+    var sobre = document.getElementById("sobre-details");
+    if (sobre && sobre.scrollIntoView) {
+      sobre.scrollIntoView({ block: "start" });
+    }
+  } else if (action === "usuario-aprovar") {
+    aprovarUsuario(Number(el.getAttribute("data-id")));
+  } else if (action === "usuario-recusar") {
+    recusarUsuario(Number(el.getAttribute("data-id")));
+  } else if (action === "usuario-aprovador") {
+    state.usuariosBusy = true; state.usuariosMsg = ""; render();
+    authPost("/auth/usuarios/" + el.getAttribute("data-id") +
+      "/aprovador", { pode_aprovar_cadastros:
+        el.getAttribute("data-value") === "1" })
+      .then(function (data) {
+        state.usuariosMsg = data.mensagem;
+        state.usuariosBusy = false;
+        carregarUsuarios();
+      })
+      .catch(function (erro) {
+        state.usuariosBusy = false;
+        state.usuariosMsg = erro.message; render();
+      });
+  } else if (action === "auth-login") {
     authEntrar(false);
   } else if (action === "auth-primeiro") {
     authEntrar(true);
@@ -11010,6 +11312,10 @@ document.addEventListener("input", function (event) {
     "usuario-login": ["usuarioForm", "usuario"],
     "usuario-senha": ["usuarioForm", "senha"],
     "usuario-confirmar": ["usuarioForm", "confirmar"],
+    "cadastro-nome": ["cadastroForm", "nome"],
+    "cadastro-usuario": ["cadastroForm", "usuario"],
+    "cadastro-senha": ["cadastroForm", "senha"],
+    "cadastro-confirmar": ["cadastroForm", "confirmar"],
     "redefinir-senha": ["redefinirForm", "senha"],
     "redefinir-confirmar": ["redefinirForm", "confirmar"] };
   if (el.hasAttribute && el.hasAttribute("data-zerar-confirmacao")) {
@@ -11231,6 +11537,10 @@ document.addEventListener("change", function (event) {
       state.authForm.confirmarSemAdmin = false;
     }
     render();
+    return;
+  }
+  if (el.id === "cadastro-area") {
+    state.cadastroForm.area_id = el.value;
     return;
   }
   if (el.id === "auth-confirmar-sem-admin") {
