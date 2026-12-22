@@ -138,6 +138,14 @@
       .grid2 { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: .6rem; }
       .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: .6rem; }
       @media (max-width: 480px) { .grid3 { grid-template-columns: minmax(0,1fr) minmax(0,1fr) 1fr; } }
+      .mp-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: .75rem .9rem; align-items: start; }
+      .mp-form-grid > div { min-width: 0; }
+      .mp-form-grid .label { min-height: 1.25rem; line-height: 1.25rem; margin-bottom: .35rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .mp-form-grid .input { height: 2.75rem; min-height: 2.75rem; width: 100%; }
+      .mp-form-full { grid-column: 1 / -1; }
+      .mp-form-actions { display: flex; gap: .5rem; flex-wrap: wrap; align-items: stretch; margin-top: .85rem; }
+      .mp-form-actions .btn { min-height: 2.75rem; }
+      @media (max-width: 640px) { .mp-form-grid { grid-template-columns: minmax(0,1fr); } .mp-form-actions .btn { flex: 1 1 100%; justify-content: center; } }
       .example-box { border: 1px solid var(--warn); background: var(--warn-bg); border-radius: var(--radius); padding: 1rem; }
       .example-box h2 { font-family: var(--condensed); font-size: 1.3rem; font-weight: 600; text-transform: uppercase; line-height: 1; margin: 0; color: var(--warn); }
       .example-box p { margin: .4rem 0 0; font-size: .92rem; }
@@ -315,7 +323,7 @@
    para "mesma-origem": servidor pré-configurado, sem digitar endereço. */
 window.__FLASH_REPORT_SERVIDOR__ = "";
 window.__DPV_VERSAO_SERVIDOR__ = "";
-var DPV_VERSAO = "2026.12.22.5";
+var DPV_VERSAO = "2026.12.22.6";
 /* ================= Constantes dos postos =================
    Cada posto tem seu checklist próprio, com nome limpo na tela (sem
    selo). Todo item pode ser marcado "Não Aplicável"
@@ -1451,8 +1459,7 @@ function normalizeRawMaterial(raw, ctx) {
   raw = raw && typeof raw === "object" ? raw : {};
   ctx = ctx || {};
   var doServidor = raw.client_id !== undefined ||
-    raw.data_cadastro_sistema !== undefined ||
-    raw.data_inicio_uso !== undefined;
+    raw.data_cadastro_sistema !== undefined;
   var area = plantaAreaDe({
     planta_area: mpPick(raw, ["planta_area", "plantaArea", "area", "planta"]) ||
       plantaAreaDe(ctx).planta_area
@@ -1465,8 +1472,10 @@ function normalizeRawMaterial(raw, ctx) {
       ? null : (raw.id != null ? raw.id : null),
     serverId: serverId,
     clientId: mpPick(raw, ["clientId", "client_id"]).slice(0, 200),
-    tipo: canonicalRawMaterialType(mpPick(raw, ["tipo", "type", "categoria"])),
-    produto: mpPick(raw, ["produto", "product", "nome"]),
+    tipo: canonicalRawMaterialType(mpPick(raw,
+      ["tipo", "type", "categoria", "produto", "product", "nome"])),
+    produto: canonicalRawMaterialType(mpPick(raw,
+      ["tipo", "type", "categoria", "produto", "product", "nome"])),
     lote: mpPick(raw, ["lote", "batch", "lot"]),
     fabricante: mpPick(raw, ["fabricante", "manufacturer", "fornecedor"]),
     projeto: mpPick(raw, ["projeto", "project"]) ||
@@ -1477,11 +1486,7 @@ function normalizeRawMaterial(raw, ctx) {
     dataCadastroSistema: mpDate(mpPick(raw,
       ["dataCadastroSistema", "data_cadastro_sistema", "dataCadastro",
        "data_cadastro", "registered_at"])),
-    dataInicioUso: mpDate(mpPick(raw,
-      ["dataInicioUso", "data_inicio_uso", "dataTroca", "data_troca",
-       "inicio_uso", "start_date"])),
-    dataValidade: mpDate(mpPick(raw,
-      ["dataValidade", "data_validade", "validade", "expiry_date"])),
+    dataInicioUso: "", dataValidade: "",
     observacao: mpPick(raw, ["observacao", "observação", "observation", "nota"])
   };
 }
@@ -1491,8 +1496,8 @@ function rawMaterialIdentity(m) {
   if (m.serverId != null) return "id:" + m.serverId;
   if (m.id != null) return "local:" + m.id;
   return ["conteudo", foldTexto(m.projeto), foldTexto(m.planta_area),
-    foldTexto(m.tipo), foldTexto(m.produto), foldTexto(m.lote),
-    foldTexto(m.fabricante), m.dataInicioUso || ""].join("|");
+    foldTexto(m.tipo), foldTexto(m.lote),
+    foldTexto(m.fabricante), m.dataCadastroSistema || ""].join("|");
 }
 function normalizeRawMaterials(raw, ctx) {
   if (!Array.isArray(raw)) return [];
@@ -1504,7 +1509,7 @@ function normalizeRawMaterials(raw, ctx) {
   var saida = [], vistos = {}, tiposVistos = {};
   raw.forEach(function (item) {
     var m = normalizeRawMaterial(item, ctx);
-    if (!(m.tipo || m.produto || m.lote || m.fabricante)) return;
+    if (!(m.tipo || m.lote || m.fabricante)) return;
     if (rev06) {
       if (!(m.tipo in ordem)) return;
       if (tiposVistos[foldTexto(m.tipo)]) return;
@@ -1522,7 +1527,7 @@ function normalizeRawMaterials(raw, ctx) {
 }
 function rawMaterialLine(m) {
   m = normalizeRawMaterial(m, {});
-  var cabeca = [m.tipo, m.produto].filter(Boolean).join(" — ");
+  var cabeca = m.tipo;
   var partes = cabeca ? [cabeca] : [];
   if (m.lote) partes.push("Lote: " + m.lote);
   if (m.fabricante) partes.push("Fabricante: " + m.fabricante);
@@ -1530,10 +1535,6 @@ function rawMaterialLine(m) {
     partes.push("Cadastrada no sistema interno em " +
       formatDate(m.dataCadastroSistema));
   }
-  if (m.dataInicioUso) {
-    partes.push("Início de uso/troca em " + formatDate(m.dataInicioUso));
-  }
-  if (m.dataValidade) partes.push("Validade: " + formatDate(m.dataValidade));
   if (m.observacao) partes.push(m.observacao);
   return partes.join(" · ");
 }
@@ -1548,7 +1549,7 @@ function rawMaterialToServer(m) {
     produto: m.produto, lote: m.lote, fabricante: m.fabricante,
     projeto: m.projeto, cliente: m.cliente, planta_area: m.planta_area,
     data_cadastro_sistema: m.dataCadastroSistema,
-    data_inicio_uso: m.dataInicioUso, data_validade: m.dataValidade,
+    data_inicio_uso: "", data_validade: "",
     observacao: m.observacao
   };
 }
@@ -1564,7 +1565,7 @@ function analyzeRawMaterialsLocal(reports) {
         verificador: d.senderName, report_id: d.serverId || d.id,
         projeto: m.projeto || d.projeto, cliente: m.cliente || d.cliente,
         planta_area: d.planta_area,
-        data_uso: m.dataInicioUso || d.reportDate,
+        data_uso: d.reportDate,
         linha: rawMaterialLine(m), _identidade: rawMaterialIdentity(m)
       }));
     });
@@ -1585,7 +1586,8 @@ function analyzeRawMaterialsLocal(reports) {
       historico.push(Object.assign({}, uso, { evento: evento,
         anterior: anterior ? rawMaterialLine(anterior) : "",
         anterior_lote: anterior ? anterior.lote : "",
-        anterior_produto: anterior ? anterior.produto : "" }));
+        anterior_produto: anterior ? anterior.tipo : "",
+        anterior_fabricante: anterior ? anterior.fabricante : "" }));
       atual[grupo] = uso;
     }
   });
@@ -1647,8 +1649,8 @@ function analyzeRawMaterialsLocal(reports) {
     },
     por_tipo: agrupar(function (u) { return foldTexto(u.tipo); }, { tipo: "tipo" }),
     por_produto: agrupar(function (u) {
-      return foldTexto(u.tipo) + "|" + foldTexto(u.produto);
-    }, { tipo: "tipo", produto: "produto" }),
+      return foldTexto(u.tipo);
+    }, { tipo: "tipo", produto: "tipo" }),
     por_projeto: agrupar(function (u) {
       return foldTexto(u.projeto) + "|" + foldTexto(u.planta_area);
     }, { projeto: "projeto", planta_area: "planta_area" }),
@@ -1736,12 +1738,12 @@ function exampleDraft() {
   d.resumo = "Verificação do posto concluída conforme programado: 4 tubos registrados, 1 com não conformidade de etiquetagem contida no turno e 1 não acompanhado no horário de almoço.";
   d.materiasPrimas = normalizeRawMaterials([
     { tipo: "Polipropileno / Polietileno",
-      produto: "Polipropileno Exemplo (fictício)", lote: "LOTE-FICTICIO-01",
+      produto: "Polipropileno / Polietileno", lote: "LOTE-FICTICIO-01",
       fabricante: "Fabricante Exemplo (fictício)",
-      dataCadastroSistema: d.reportDate, dataInicioUso: d.reportDate },
-    { tipo: "FBE (Primer)", produto: "Primer Exemplo (fictício)",
+      dataCadastroSistema: d.reportDate },
+    { tipo: "FBE (Primer)", produto: "FBE (Primer)",
       lote: "LOTE-FICTICIO-02", fabricante: "Fabricante Exemplo (fictício)",
-      dataCadastroSistema: d.reportDate, dataInicioUso: d.reportDate }
+      dataCadastroSistema: d.reportDate }
   ], d);
   d.tubos = ["26 4 1001", "26 4 1002", "26 4 1003", "26 4 1004"].map(function (numero) {
     var tubo = blankTubo(numero, d.posto, d);
@@ -3724,24 +3726,20 @@ function buildFlashReportPdf(report, isExample, photos) {
   } else {
     pdf.y -= 2;
     pdfTable(pdf, [
-      { title: "Tipo", width: 104 },
-      { title: "Produto", width: 118 },
-      { title: "Lote", width: 76 },
-      { title: "Fabricante", width: 86 },
-      { title: "Datas (controle interno)",
-        width: CONTENT_W - 104 - 118 - 76 - 86 }
+      { title: "Produto", width: 132 },
+      { title: "Lote", width: 82 },
+      { title: "Fabricante", width: 96 },
+      { title: "Data cadastrada no sistema interno", width: 118 },
+      { title: "Observação", width: CONTENT_W - 132 - 82 - 96 - 118 }
     ], materiasPdf.map(function (m) {
       var datas = [];
       if (m.dataCadastroSistema) {
-        datas.push("Cadastrada no sistema: " + formatDate(m.dataCadastroSistema));
+        datas.push(formatDate(m.dataCadastroSistema));
       }
-      if (m.dataInicioUso) {
-        datas.push("Início de uso/troca: " + formatDate(m.dataInicioUso));
-      }
-      if (m.dataValidade) datas.push("Validade: " + formatDate(m.dataValidade));
       if (m.observacao) datas.push(m.observacao);
-      return [m.tipo || "—", m.produto || "—", m.lote || "—",
-        m.fabricante || "—", datas.join("\n") || "—"];
+      return [m.tipo || "—", m.lote || "—",
+        m.fabricante || "—", datas.join("\n") || "—",
+        m.observacao || "—"];
     }), BLUE_247, null);
   }
   sectionHeading(pdf, nextSectionNumber(), "Verificações realizadas — " + posto, TEAL_315);
@@ -6313,7 +6311,7 @@ var localRawMaterials = lsGet(LS_RAW_MATERIALS);
 if (!Array.isArray(localRawMaterials)) localRawMaterials = [];
 localRawMaterials = localRawMaterials.map(function (m) {
   return normalizeRawMaterial(m, {});
-}).filter(function (m) { return m && m.produto && m.lote && m.fabricante; });
+}).filter(function (m) { return m && m.tipo && m.lote && m.fabricante; });
 function saveLocalRawMaterials() { lsSet(LS_RAW_MATERIALS, localRawMaterials); }
 function materiaPrimaClientId(m) {
   if (!m.clientId) m.clientId = "mp-" + (m.id || Date.now()) + "-" +
@@ -6322,7 +6320,7 @@ function materiaPrimaClientId(m) {
 }
 function upsertLocalRawMaterial(dados) {
   var m = normalizeRawMaterial(dados, state.draft || {});
-  if (!m || !m.produto || !m.lote || !m.fabricante) return null;
+  if (!m || !m.tipo || !m.lote || !m.fabricante) return null;
   var found = null;
   localRawMaterials.forEach(function (item) {
     if (found) return;
@@ -6343,8 +6341,8 @@ function upsertLocalRawMaterial(dados) {
   materiaPrimaClientId(m);
   localRawMaterials.push(m);
   localRawMaterials.sort(function (a, b) {
-    return (a.projeto + a.tipo + a.produto + a.lote)
-      .localeCompare(b.projeto + b.tipo + b.produto + b.lote, "pt-BR");
+    return (a.projeto + a.tipo + a.lote)
+      .localeCompare(b.projeto + b.tipo + b.lote, "pt-BR");
   });
   saveLocalRawMaterials();
   return m;
@@ -6359,7 +6357,7 @@ function postMateriaPrima(m) {
       fabricante: m.fabricante, projeto: m.projeto, cliente: m.cliente,
       planta_area: m.planta_area,
       data_cadastro_sistema: m.dataCadastroSistema,
-      data_inicio_uso: m.dataInicioUso, data_validade: m.dataValidade,
+      data_inicio_uso: "", data_validade: "",
       observacao: m.observacao
     })
   }, 15000).then(function (response) {
@@ -6481,8 +6479,8 @@ function salvarMateriaPrimaCadastro() {
     planta_area: plantaAreaDe(d).planta_area
   });
   var m = normalizeRawMaterial(dados, d);
-  if (!m || !m.tipo || !m.produto || !m.lote || !m.fabricante) {
-    state.materiaPrimaMsg = "Informe tipo, produto, lote e fabricante para cadastrar.";
+  if (!m || !m.tipo || !m.lote || !m.fabricante) {
+    state.materiaPrimaMsg = "Informe produto, lote e fabricante para cadastrar.";
     render(); return;
   }
   if (areaEhRev06(d.area, d.planta) &&
@@ -6501,11 +6499,9 @@ function salvarMateriaPrimaCadastro() {
           (form.clientId && item.clientId === form.clientId)) original = item;
     });
     if (original && (foldTexto(original.tipo) !== foldTexto(m.tipo) ||
-        foldTexto(original.produto) !== foldTexto(m.produto) ||
         foldTexto(original.lote) !== foldTexto(m.lote) ||
         foldTexto(original.fabricante) !== foldTexto(m.fabricante) ||
-        original.dataCadastroSistema !== m.dataCadastroSistema ||
-        original.dataInicioUso !== m.dataInicioUso)) {
+        original.dataCadastroSistema !== m.dataCadastroSistema)) {
       /* Mudou a matéria-prima: novo cadastro do mesmo tipo, para a
          troca entrar no histórico sem apagar a anterior. */
       troca = true;
@@ -6616,7 +6612,7 @@ function projetoHtml() {
     : localRawMaterials.map(function (m) {
         return '<article class="card" style="margin-top:.5rem;padding:.7rem .85rem">' +
           '<p style="margin:0"><strong>' + esc(m.tipo || "Matéria-prima") + "</strong>" +
-          (m.produto ? " — " + esc(m.produto) : "") + "</p>" +
+          "</p>" +
           '<p class="small-dim" style="margin:.3rem 0 0">' +
           esc(rawMaterialLine(m)) +
           (m.projeto ? " · Projeto: " + esc(m.projeto) : "") +
@@ -8115,16 +8111,10 @@ function consultaMateriasPrimasHtml(analise) {
       : '<p class="small-dim" style="margin:0">' + vazio + "</p>";
   }
   var porTipo = lista((mp.por_tipo || []).map(function (x) {
-    return "<li><strong>" + esc(x.tipo || "Sem tipo") + "</strong>: " +
+    return "<li><strong>" + esc(x.tipo || "Sem produto") + "</strong>: " +
       (x.trocas || 0) + " troca(s) · " + (x.cadastros || 0) +
       " cadastro(s) usado(s) · " + (x.usos || 0) + " uso(s) em reports</li>";
   }), "Nenhuma matéria-prima usada no período.");
-  var porProduto = lista((mp.por_produto || []).map(function (x) {
-    return "<li><strong>" + esc(x.produto || "Sem produto") + "</strong> (" +
-      esc(x.tipo || "") + "): " + (x.trocas || 0) + " troca(s) · " +
-      (x.cadastros || 0) + " cadastro(s)/lote(s) · " + (x.usos || 0) +
-      " uso(s)</li>";
-  }), "Sem produtos no período.");
   var porProjeto = lista((mp.por_projeto || []).map(function (x) {
     return "<li><strong>" + esc(x.projeto || "Sem projeto") + "</strong> · " +
       esc(x.planta_area || "") + ": " + (x.trocas || 0) + " troca(s) · " +
@@ -8165,8 +8155,7 @@ function consultaMateriasPrimasHtml(analise) {
     stat(ind.tipos, "tipos") +
     stat(ind.projetos, "projetos") + "</div>" +
     '<div class="analise-grid" style="margin-top:.75rem">' +
-    box("Trocas por tipo", porTipo) +
-    box("Trocas por produto", porProduto) +
+    box("Trocas por produto", porTipo) +
     box("Trocas por projeto", porProjeto) +
     box("Trocas por período", porPeriodo) +
     box("Matérias-primas atuais", atuais) +
@@ -9737,24 +9726,24 @@ function materiaPrimaSectionHtml(d) {
   var html = "";
   html += '<p class="small-dim" style="margin:0 0 .75rem">' +
     (rev06
-      ? "Na Revestimento Externo (Rev. 06), são no máximo 5 tipos, um de cada neste report: " +
+      ? "Na Revestimento Externo (Rev. 06), são no máximo 5 produtos, um de cada neste report: " +
         RAW_MATERIAL_TYPES_REV06.join(", ") +
-        ". Polipropileno / Polietileno é um tipo só — o produto diz qual dos dois. "
+        ". O título já é o produto. "
       : "Nesta Planta/Área o tipo é livre e você pode cadastrar várias matérias-primas. ") +
     "Cadastro manual salvo como o de projetos" +
     (serverUrl() ? " e sincronizado com o servidor" : " neste aparelho") +
-    ", vinculado ao projeto e à Planta/Área. Troca de lote, fabricante ou data: cadastre a nova do mesmo tipo e marque ela neste report — a anterior fica no histórico e a troca aparece na Consulta e Análise.</p>";
+    ", vinculado ao projeto e à Planta/Área. Troca de lote ou fabricante: cadastre a nova do mesmo produto e marque ela neste report — a anterior fica no histórico e a troca aparece na Consulta e Análise.</p>";
   html += '<p style="margin:0 0 .5rem;font-weight:600">Usadas neste report (' +
     selecionadas.length + (rev06 ? " de até 5" : "") + ")</p>";
   if (!selecionadas.length) {
     html += '<div class="empty-box" style="margin-bottom:.75rem"><p style="margin:0;font-weight:500;color:var(--text)">Nenhuma matéria-prima marcada ainda</p>' +
-      '<p style="margin:.25rem 0 0;font-size:.9rem">Marque uma já cadastrada abaixo ou cadastre manualmente produto, lote, fabricante e as datas do controle interno.</p></div>';
+      '<p style="margin:.25rem 0 0;font-size:.9rem">Marque uma já cadastrada abaixo ou cadastre manualmente produto, lote, fabricante e a data cadastrada no sistema interno.</p></div>';
   } else {
     html += selecionadas.map(function (m, i) {
       return '<article class="card" style="margin:0 0 .5rem;padding:.7rem .85rem">' +
         '<div class="row" style="justify-content:space-between;align-items:flex-start;gap:.75rem">' +
         '<p style="margin:0"><strong>' + esc(m.tipo || "Matéria-prima") + "</strong>" +
-        (m.produto ? " — " + esc(m.produto) : "") + "</p>" +
+        "</p>" +
         (somenteLeitura ? "" :
           '<button type="button" class="btn btn-sm" data-action="mp-remover-report" data-index="' + i + '">Desmarcar</button>') +
         '</div><p class="small-dim" style="margin:.3rem 0 0">' +
@@ -9780,7 +9769,6 @@ function materiaPrimaSectionHtml(d) {
         (marcada ? " checked" : "") + (somenteLeitura ? " disabled" : "") +
         ' style="margin-top:.25rem" />' +
         '<span><strong>' + esc(m.tipo || "Matéria-prima") + "</strong>" +
-        (m.produto ? " — " + esc(m.produto) : "") +
         '<br><span class="small-dim">' + esc(rawMaterialLine(m)) +
         (m.projeto ? " · Projeto: " + esc(m.projeto) : "") +
         " · " + esc(m.planta_area || plantaAreaCurta(d)) +
@@ -9809,15 +9797,15 @@ function materiaPrimaSectionHtml(d) {
   var tipoCampo;
   if (rev06) {
     var tipoAtual = canonicalRawMaterialType(form.tipo);
-    tipoCampo = '<div><label class="label" for="mp-tipo">Tipo</label>' +
+    tipoCampo = '<div><label class="label" for="mp-tipo">Produto</label>' +
       '<select class="input" id="mp-tipo"><option value="">Selecione o tipo</option>' +
       RAW_MATERIAL_TYPES_REV06.map(function (tipo) {
         return '<option value="' + esc(tipo) + '"' +
           (tipoAtual === tipo ? " selected" : "") + ">" + esc(tipo) + "</option>";
       }).join("") + "</select></div>";
   } else {
-    tipoCampo = campoTexto("mp-tipo", "Tipo", form.tipo,
-      "Ex.: tipo da matéria-prima nesta área");
+    tipoCampo = campoTexto("mp-tipo", "Produto", form.tipo,
+      "Ex.: produto nesta área");
   }
   html += '<div style="border-top:1px solid var(--border);margin-top:.85rem;padding-top:.85rem">' +
     '<p style="margin:0 0 .6rem;font-weight:600">' +
@@ -9827,20 +9815,16 @@ function materiaPrimaSectionHtml(d) {
     esc(d.projeto && d.projeto.trim() ? d.projeto.trim() : "preencha o projeto no cabeçalho (Editar)") +
     "</strong> · Planta/Área: <strong style=\"color:var(--text)\">" +
     esc(plantaAreaCurta(d)) + "</strong>. Ao salvar, ela já fica marcada como usada neste report." +
-    (editando ? " Se mudar produto, lote, fabricante ou datas, entra como novo cadastro do mesmo tipo (troca) e a anterior fica preservada." : "") +
+    (editando ? " Se mudar lote, fabricante ou data cadastrada, entra como novo cadastro do mesmo produto (troca) e a anterior fica preservada." : "") +
     "</p>" +
-    '<div class="grid3">' + tipoCampo +
-    campoTexto("mp-produto", "Produto", form.produto, "Nome do produto") +
-    campoTexto("mp-lote", "Lote", form.lote, "Lote") + "</div>" +
-    '<div class="grid3" style="margin-top:.6rem">' +
+    '<div class="mp-form-grid">' + tipoCampo +
+    campoTexto("mp-lote", "Lote", form.lote, "Lote") +
     campoTexto("mp-fabricante", "Fabricante", form.fabricante, "Fabricante") +
     campoData("mp-data-cadastro", "Data cadastrada no sistema interno", form.dataCadastroSistema) +
-    campoData("mp-data-inicio", "Início de uso / troca", form.dataInicioUso) + "</div>" +
-    '<div class="grid2" style="margin-top:.6rem">' +
-    campoData("mp-data-validade", "Validade (se houver)", form.dataValidade) +
+    '<div class="mp-form-full">' +
     campoTexto("mp-observacao", "Observação (opcional)", form.observacao, "Observação") +
-    "</div>" +
-    '<div class="row" style="gap:.5rem;flex-wrap:wrap;margin-top:.75rem">' +
+    "</div></div>" +
+    '<div class="mp-form-actions">' +
     '<button type="button" class="btn btn-primary" ' +
     (state.materiaPrimaBusy ? "disabled " : "") + 'data-action="mp-salvar">' +
     icon("save", 16) + " " +
@@ -9942,7 +9926,7 @@ function montarHtml(d) {
     esc(d.resumo) + "</textarea>");
   /* 2 Matéria-Prima */
   html += sectionHtml("2", "Matéria-Prima", "var(--blue-247)",
-    "Matérias-primas utilizadas neste projeto/report: produto, lote, fabricante e datas do controle interno.",
+    "Matérias-primas utilizadas neste projeto/report: produto, lote, fabricante e data cadastrada no sistema interno.",
     "", materiaPrimaSectionHtml(d));
   /* 3 Verificações — um report por planta/área/posto/turno */
   var posto = normalizarPosto(d.posto, d);
@@ -11715,11 +11699,9 @@ document.addEventListener("click", function (event) {
     if (action === "mp-editar") {
       state.materiaPrimaForm = { id: mpAchada.id,
         serverId: mpAchada.serverId, clientId: mpAchada.clientId,
-        tipo: mpAchada.tipo, produto: mpAchada.produto,
+        tipo: mpAchada.tipo, produto: mpAchada.tipo,
         lote: mpAchada.lote, fabricante: mpAchada.fabricante,
         dataCadastroSistema: mpAchada.dataCadastroSistema,
-        dataInicioUso: mpAchada.dataInicioUso,
-        dataValidade: mpAchada.dataValidade,
         observacao: mpAchada.observacao };
       state.materiaPrimaMsg = "";
       render();
@@ -12312,10 +12294,9 @@ document.addEventListener("input", function (event) {
   if (el.id === "projeto-nome") { state.projetoForm.projeto = el.value; return; }
   if (el.id === "projeto-cliente") { state.projetoForm.cliente = el.value; return; }
   if (el.id === "projeto-dimensoes") { state.projetoForm.dimensoesNominais = el.value; return; }
-  var mpCampos = { "mp-tipo": "tipo", "mp-produto": "produto",
+  var mpCampos = { "mp-tipo": "tipo",
     "mp-lote": "lote", "mp-fabricante": "fabricante",
     "mp-data-cadastro": "dataCadastroSistema",
-    "mp-data-inicio": "dataInicioUso", "mp-data-validade": "dataValidade",
     "mp-observacao": "observacao" };
   if (mpCampos[el.id]) {
     state.materiaPrimaForm[mpCampos[el.id]] = el.value;
@@ -12470,10 +12451,9 @@ document.addEventListener("change", function (event) {
     }
     return;
   }
-  var mpCamposChange = { "mp-tipo": "tipo", "mp-produto": "produto",
+  var mpCamposChange = { "mp-tipo": "tipo",
     "mp-lote": "lote", "mp-fabricante": "fabricante",
     "mp-data-cadastro": "dataCadastroSistema",
-    "mp-data-inicio": "dataInicioUso", "mp-data-validade": "dataValidade",
     "mp-observacao": "observacao" };
   if (mpCamposChange[el.id]) {
     state.materiaPrimaForm[mpCamposChange[el.id]] = el.value;
