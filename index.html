@@ -383,15 +383,18 @@ var POSTOS = [
 ];
 var POSTO_PADRAO = "Saída de Fábrica";
 var POSTO_EXTRUSORA = "Extrusora";
-/* Planta/Área (DPV multiárea): a área padrão continua sendo o
-   Revestimento Externo (Rev. 06), com os 8 postos acima intactos.
-   Sakarya/Retrabalho Sakarya já nasce no cadastro local padrão:
-   sem seletor de postos, só inspeção de tubos como a Saída de
-   Fábrica, no posto único "Inspeção" e com o mesmo checklist. */
-var PLANTA_PADRAO = "Planta atual — editar nome";
+/* Planta/Área é um campo só (planta é a área): valores de fábrica
+   "Revestimento Externo (Rev. 06)" (8 postos) e "Retrabalho
+   Sakarya" (posto único Inspeção, checklist da Saída). Cadastro
+   antigo com dois campos é fundido na leitura, sem perder dado. */
 var AREA_PADRAO = "Revestimento Externo (Rev. 06)";
-var PLANTA_SAKARYA = "Sakarya";
+var PLANTA_AREA_PADRAO = AREA_PADRAO;
+var PLANTA_PADRAO = PLANTA_AREA_PADRAO;
 var AREA_SAKARYA = "Retrabalho Sakarya";
+var PLANTA_AREA_SAKARYA = AREA_SAKARYA;
+var PLANTA_SAKARYA = PLANTA_AREA_SAKARYA;
+var PLANTA_PLACEHOLDER_LEGADO = "Planta atual — editar nome";
+var PLANTA_SAKARYA_LEGADO = "Sakarya";
 var POSTO_SAKARYA = "Inspeção";
 var LS_PLANTAS_AREAS = "flashReportEquipe.plantasAreas.v1";
 var STATUS_VALIDOS = ["conforme", "nao_conforme", "pendente", "nao_aplicavel"];
@@ -406,31 +409,136 @@ function areaEhRev06(area) {
 }
 function areaEhSakarya(area, planta) {
   return String(area || "").trim() === AREA_SAKARYA ||
-    String(planta || "").trim() === PLANTA_SAKARYA;
+    String(planta || "").trim() === AREA_SAKARYA ||
+    String(planta || "").trim() === PLANTA_SAKARYA_LEGADO;
 }
-/* Planta/área de um report/NC/usuário, com o padrão legado:
-   report antigo, sem planta/área, é da Rev. 06. */
+function canonicoPlantaAreaTexto(texto) {
+  texto = String(texto || "").trim();
+  if (!texto) return "";
+  if (texto === PLANTA_PLACEHOLDER_LEGADO || texto === AREA_PADRAO) {
+    return AREA_PADRAO;
+  }
+  if (texto === PLANTA_SAKARYA_LEGADO || texto === AREA_SAKARYA) {
+    return AREA_SAKARYA;
+  }
+  return texto;
+}
+/* Planta/Área (campo único) de report/NC/usuário. Aceita o par
+   legado planta+area e funde: a área legada manda. Sem valor,
+   Rev. 06. planta/area voltam como aliases do mesmo valor. */
 function plantaAreaDe(obj) {
   obj = obj || {};
-  var area = String(obj.area || obj.area_nome || obj.area_name || "").trim();
-  var planta = String(obj.planta || obj.plant || obj.planta_nome ||
-    obj.plant_name || "").trim();
-  if (areaEhSakarya(area, planta) ||
-      (!area && !planta && String(obj.posto || "").trim() === POSTO_SAKARYA)) {
-    return { planta: PLANTA_SAKARYA, area: AREA_SAKARYA };
+  var direto = canonicoPlantaAreaTexto(
+    obj.planta_area || obj.plantaArea || obj.plant_area || "");
+  var area = canonicoPlantaAreaTexto(
+    obj.area || obj.area_nome || obj.area_name || "");
+  var planta = canonicoPlantaAreaTexto(
+    obj.planta || obj.plant || obj.planta_nome || obj.plant_name || "");
+  var valor = direto || area || planta;
+  if (!valor && String(obj.posto || "").trim() === POSTO_SAKARYA) {
+    valor = AREA_SAKARYA;
   }
-  if (!area) area = AREA_PADRAO;
-  if (!planta) planta = areaEhRev06(area) ? PLANTA_PADRAO : "";
-  return { planta: planta, area: area };
+  if (!valor) valor = AREA_PADRAO;
+  return { planta_area: valor, planta: valor, area: valor };
 }
 function plantaAreaLinha(obj) {
-  var pa = plantaAreaDe(obj);
-  return "Planta: " + (pa.planta || PLANTA_PADRAO) +
-    " · Área: " + pa.area;
+  return "Planta/Área: " + plantaAreaDe(obj).planta_area;
 }
 function plantaAreaCurta(obj) {
-  var pa = plantaAreaDe(obj);
-  return (pa.planta || PLANTA_PADRAO) + " · " + pa.area;
+  return plantaAreaDe(obj).planta_area;
+}
+/* Auditoria de edição vinda do servidor (sem servidor, não inventa):
+   trilha básica de toda edição + correção do administrador apontada
+   com quem/quando/campo/antes/depois/motivo. */
+function normalizarAuditoria(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(function (e) { return e && typeof e === "object"; })
+    .map(function (e) {
+      return {
+        versao: e.versao != null ? e.versao : e.version,
+        acao: e.acao || e.action || "",
+        quem: e.quem || e.nome || e.display_name || e.username || "",
+        username: e.username || "",
+        papel: e.papel || e.role || "",
+        papel_label: e.papel_label || e.classificacao_label || "",
+        quando: e.quando || e.created_at || "",
+        motivo: e.motivo || e.reason || "",
+        correcao_admin: !!(e.correcao_admin || e.is_admin_correction),
+        dono_original: e.dono_original || "",
+        alteracoes: Array.isArray(e.alteracoes) ? e.alteracoes
+          : (Array.isArray(e.changes) ? e.changes : [])
+      };
+    });
+}
+function auditoriaDe(obj) {
+  obj = obj || {};
+  return normalizarAuditoria(obj.auditoria || obj.audit);
+}
+function ultimaCorrecaoAdmin(obj) {
+  obj = obj || {};
+  if (obj.ultima_correcao_admin) {
+    return normalizarAuditoria([obj.ultima_correcao_admin])[0] || null;
+  }
+  var correcoes = auditoriaDe(obj).filter(function (e) {
+    return e.correcao_admin;
+  });
+  return correcoes.length ? correcoes[correcoes.length - 1] : null;
+}
+function corrigidoPorAdmin(obj) {
+  return !!(obj && (obj.corrigido_por_admin || ultimaCorrecaoAdmin(obj)));
+}
+function correcaoAdminTexto(obj) {
+  var e = ultimaCorrecaoAdmin(obj);
+  if (!e) return "";
+  var campos = (e.alteracoes || []).map(function (a) {
+    return a.campo || a.label || "";
+  }).filter(Boolean);
+  return "Correção registrada: o administrador " + (e.quem || "—") +
+    " corrigiu este registro" +
+    (e.quando ? " em " + formatarDataHoraAuditoria(e.quando) : "") +
+    (campos.length ? " (" + campos.slice(0, 6).join("; ") + ")" : "") +
+    (e.motivo ? ". Motivo: " + e.motivo : "") +
+    ". O original e as versões anteriores ficam preservados na " +
+    "auditoria do servidor.";
+}
+function formatarDataHoraAuditoria(iso) {
+  var texto = String(iso || "").trim();
+  var m = texto.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
+  if (m) return m[3] + "/" + m[2] + "/" + m[1] + " às " + m[4] + ":" + m[5];
+  return texto;
+}
+function auditoriaHtml(obj, rotulo) {
+  var entradas = auditoriaDe(obj);
+  if (!entradas.length && !corrigidoPorAdmin(obj)) return "";
+  var correcao = correcaoAdminTexto(obj);
+  var itens = entradas.map(function (e) {
+    var alteracoes = (e.alteracoes || []).map(function (a) {
+      return '<li><strong>' + esc(a.campo || a.label || "Campo") +
+        ":</strong> " + esc(a.antes != null ? a.antes : "—") +
+        " → " + esc(a.depois != null ? a.depois : "—") + "</li>";
+    }).join("");
+    return '<li style="margin:.45rem 0">' +
+      (e.correcao_admin
+        ? '<span class="tag tag-warn">Correção do administrador</span> '
+        : "") +
+      "<strong>Versão " + esc(e.versao != null ? e.versao : "—") +
+      "</strong> · " + esc(e.quem || "—") +
+      (e.papel_label ? " (" + esc(e.papel_label) + ")" : "") +
+      (e.quando ? " · " + esc(formatarDataHoraAuditoria(e.quando)) : "") +
+      (e.acao ? " · " + esc(e.acao) : "") +
+      (e.motivo ? '<br><span class="small-dim">Motivo: ' +
+        esc(e.motivo) + "</span>" : "") +
+      (alteracoes ? '<ul style="margin:.25rem 0 0 1.1rem;padding:0">' +
+        alteracoes + "</ul>" : "") + "</li>";
+  }).join("");
+  return '<div class="notice" style="margin-top:.7rem" role="status">' +
+    "<strong>" + esc(rotulo || "Histórico de versões/edições") +
+    "</strong>" +
+    (obj && obj.versao ? " · versão atual " + esc(obj.versao) : "") +
+    (correcao ? "<p style=\"margin:.4rem 0 0\">" + esc(correcao) +
+      "</p>" : "") +
+    (itens ? '<ul style="margin:.4rem 0 0 1.1rem;padding:0">' + itens +
+      "</ul>" : "") + "</div>";
 }
 function itensConfigLista(raw) {
   if (!Array.isArray(raw)) return [];
@@ -1098,7 +1206,7 @@ function blankDraft(prefs) {
     cliente: prefs.cliente || "",
     dimensoesNominais: prefs.dimensoesNominais || "",
     resumo: "",
-    planta: pa.planta, area: pa.area,
+    planta_area: pa.planta_area, planta: pa.planta, area: pa.area,
     plant_id: prefs.plant_id != null ? prefs.plant_id : null,
     area_id: prefs.area_id != null ? prefs.area_id : null,
     posto: ctx.posto,
@@ -1115,7 +1223,10 @@ function blankDraft(prefs) {
     fotos: [],
     uim: true,
     serverId: null,
-    serverSavedAt: ""
+    serverSavedAt: "",
+    owner_user_id: null, versao: null, auditoria: [],
+    corrigido_por_admin: false, ultima_correcao_admin: null,
+    motivoCorrecao: ""
   };
   if (d.sem_tubos) {
     d.parametros = blankParametros(d);
@@ -1175,7 +1286,14 @@ function normalizeDraft(raw) {
   d.resumo = raw.resumo || raw.summary || "";
   /* Report antigo, sem planta/área/posto: Rev. 06, Saída de Fábrica. */
   var pa = plantaAreaDe(raw);
-  d.planta = pa.planta; d.area = pa.area;
+  d.planta_area = pa.planta_area; d.planta = pa.planta; d.area = pa.area;
+  d.owner_user_id = raw.owner_user_id != null ? raw.owner_user_id : null;
+  d.versao = raw.versao != null ? raw.versao
+    : (raw.version != null ? raw.version : null);
+  d.auditoria = auditoriaDe(raw);
+  d.corrigido_por_admin = corrigidoPorAdmin(raw);
+  d.ultima_correcao_admin = ultimaCorrecaoAdmin(raw);
+  d.motivoCorrecao = raw.motivoCorrecao || raw.motivo_correcao || "";
   d.plant_id = raw.plant_id != null ? raw.plant_id
     : (raw.planta_id != null ? raw.planta_id : null);
   d.area_id = raw.area_id != null ? raw.area_id : null;
@@ -1625,7 +1743,7 @@ function aplicarTrocaPlantaArea(d, planta, area, plantId, areaId, postoPreferido
   var eraSemTubos = ehExtrusora(d);
   var tubosAnteriores = d.tubos || [];
   var parametrosAnteriores = d.parametros || [];
-  d.planta = pa.planta; d.area = pa.area;
+  d.planta_area = pa.planta_area; d.planta = pa.planta; d.area = pa.area;
   d.plant_id = plantId != null ? plantId : null;
   d.area_id = areaId != null ? areaId : null;
   var postos = postosDaArea(d.area, d.planta);
@@ -1676,8 +1794,9 @@ function trocaPlantaAreaTexto(d, planta, area) {
     partes.push("as " + preenchido.fotos +
       " foto(s) serão removidas, para não misturar fotos de áreas diferentes no mesmo report");
   }
-  return "Trocar de " + plantaAreaCurta(d) + " para " + planta +
-    " · " + area + "? Ao confirmar, " + partes.join("; ") +
+  return "Trocar de " + plantaAreaCurta(d) + " para " +
+    plantaAreaDe({ planta: planta, area: area }).planta_area +
+    "? Ao confirmar, " + partes.join("; ") +
     ". O restante do report (turno, projeto, textos e pendências) fica como está.";
 }
 function joinPt(parts) {
@@ -1715,7 +1834,8 @@ function tubeSituationSummary(counts) {
 /* Assunto: Rev. 06 mantém o formato aprovado (planta/área vão no
    corpo); Sakarya/outra área identificam planta · área no assunto. */
 function assuntoAreaTrecho(planta, area) {
-  return areaEhRev06(area) ? "" : " — " + planta + " · " + area;
+  var valor = plantaAreaDe({ planta: planta, area: area }).planta_area;
+  return areaEhRev06(valor) ? "" : " — " + valor;
 }
 function buildSubject(d) {
   return "Flash Report — Verificação e Controle — " +
@@ -1921,6 +2041,7 @@ function buildEmailBody(d) {
     bulletLines(d.seguranca, "[preencher — ou registrar “Sem incidentes.”]")));
   sections.push(["Pendências / passagem de turno"].concat(pendenciasLines));
   sections.push(["Registro no UIM: " + (d.uim ? "realizado" : "não realizado") + "."]);
+  if (correcaoAdminTexto(d)) sections.push([correcaoAdminTexto(d)]);
   var assinatura = ["Atenciosamente,", d.senderName.trim() || "[seu nome]"];
   if (d.senderRole.trim()) assinatura.push(d.senderRole.trim());
   sections.push(assinatura);
@@ -2018,7 +2139,7 @@ function buildConsolidadoLocal(reports, opcoes) {
   var areasTexto = [];
   gruposPosto.forEach(function (g) {
     if (areaEhRev06(g.area)) return;
-    var rotulo = g.planta + " · " + g.area;
+    var rotulo = g.area;
     if (areasTexto.indexOf(rotulo) === -1) areasTexto.push(rotulo);
   });
   var trechoAreas = areasTexto.length
@@ -2057,6 +2178,7 @@ function buildConsolidadoLocal(reports, opcoes) {
     secoes.push(["Pendências / passagem de turno"].concat(
       pendenciasEmailLines(d)).join("\n"));
     secoes.push("Registro no UIM: " + (d.uim ? "realizado" : "não realizado") + ".");
+    if (correcaoAdminTexto(d)) secoes.push(correcaoAdminTexto(d));
     var fotos = (d.fotos || []).slice(0, MAX_FOTOS);
     if (fotos.length) {
       secoes.push(["Fotos — " + posto,
@@ -2087,8 +2209,7 @@ function buildConsolidadoLocal(reports, opcoes) {
     });
     var partes = [(areaEhRev06(grupoPosto.area)
       ? grupoPosto.posto
-      : grupoPosto.posto + " — " + grupoPosto.area +
-        " (" + grupoPosto.planta + ")").toUpperCase()];
+      : grupoPosto.posto + " — " + grupoPosto.area).toUpperCase()];
     if (doPosto.length === 1) {
       var unico = doPosto[0];
       partes.push(formatDate(unico.reportDate) + " · Turno " +
@@ -2878,12 +2999,44 @@ function flashReportPdfFilename(report) {
   var letter = (report.shiftLetter.trim() || "A").replace(/[^A-Za-z0-9-]/g, "");
   var pa = plantaAreaDe(report);
   var areaSlug = areaEhRev06(pa.area) ? ""
-    : slugPdf(pa.planta + " " + pa.area) + "-";
+    : slugPdf(pa.planta_area) + "-";
   var postoSlug = areaSlug + normalizarPosto(report.posto, report).toLowerCase()
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   return "flash-report-" + postoSlug + "-" + report.reportDate +
     "-turno-" + (letter || "A") + ".pdf";
+}
+
+function auditoriaPdfSection(pdf, nextSectionNumber, obj) {
+  var entradas = auditoriaDe(obj);
+  if (!entradas.length && !corrigidoPorAdmin(obj)) return;
+  sectionHeading(pdf, nextSectionNumber(),
+    "Histórico de versões/edições", PURPLE_249);
+  var correcao = correcaoAdminTexto(obj);
+  if (correcao) pdf.paragraph(correcao, { size: 9.5, leading: 13.5 });
+  var linhas = entradas.map(function (e) {
+    var alt = (e.alteracoes || []).map(function (a) {
+      return (a.campo || a.label || "Campo") + ": " +
+        (a.antes != null ? a.antes : "—") + " → " +
+        (a.depois != null ? a.depois : "—");
+    }).join("; ");
+    return ["v" + (e.versao != null ? e.versao : "—") +
+        (e.correcao_admin ? " (correção do administrador)" : ""),
+      (e.quem || "—") + (e.papel_label ? " (" + e.papel_label + ")" : "") +
+        (e.quando ? " · " + formatarDataHoraAuditoria(e.quando) : ""),
+      (e.acao || "") + (e.motivo ? " · Motivo: " + e.motivo : "") +
+        (alt ? " · " + alt : "")];
+  });
+  if (linhas.length) {
+    pdf.y -= 2;
+    pdfTable(pdf, [
+      { title: "Versão", width: 92 },
+      { title: "Quem / quando", width: 150 },
+      { title: "Ação, motivo e alterações", width: CONTENT_W - 92 - 150 }
+    ], linhas, PURPLE_249, null);
+  }
+  pdf.paragraph("O original e as versões anteriores ficam preservados " +
+    "na auditoria do servidor.", { size: 8.5, leading: 12 });
 }
 function buildFlashReportPdf(report, isExample, photos) {
   photos = photos || [];
@@ -2908,8 +3061,7 @@ function buildFlashReportPdf(report, isExample, photos) {
   }
   var posto = normalizarPosto(report.posto, report);
   var meta = [
-    ["Planta:", plantaAreaDe(report).planta || PLANTA_PADRAO],
-    ["Área:", plantaAreaDe(report).area],
+    ["Planta/Área:", plantaAreaDe(report).planta_area],
     ["Posto:", posto],
     ["Para:", report.recipients],
     ["De:", [report.senderName.trim(), report.senderRole.trim()].filter(Boolean).join(" — ") || "[seu nome]"],
@@ -2919,6 +3071,11 @@ function buildFlashReportPdf(report, isExample, photos) {
    ["Dimensões Nominais:", report.dimensoesNominais]].forEach(function (pair) {
     if (String(pair[1] || "").trim()) meta.push([pair[0], String(pair[1]).trim()]);
   });
+  if (report.versao || corrigidoPorAdmin(report)) {
+    meta.push(["Versão:", String(report.versao || "—") +
+      (corrigidoPorAdmin(report)
+        ? " · Corrigido pelo administrador (ver histórico)" : "")]);
+  }
   var metaPad = 12, metaLabelW = 108;
   var metaLines = meta.map(function (pair) { return wrapText(pair[1], CONTENT_W - metaPad * 2 - metaLabelW, 10); });
   var metaHeight = metaLines.reduce(function (sum, lines) { return sum + Math.max(1, lines.length); }, 0) * 14.5 + metaPad * 2 - 4;
@@ -3092,6 +3249,7 @@ function buildFlashReportPdf(report, isExample, photos) {
     pdf.y -= 15;
     pdf.text(MARGIN, pdf.y, report.senderRole.trim(), 10, "F1", GRAY_CG10);
   }
+  auditoriaPdfSection(pdf, nextSectionNumber, report);
   if (photos.length > 0) {
     pdf.ensure(320);
     var fotosSectionNumber = nextSectionNumber();
@@ -3266,8 +3424,7 @@ function buildNcPdf(ncOriginal, photos) {
   var meta = [["Número:", nc.numero],
     ["Classificação:", ncClassificacaoRotulo(nc)],
     ["Título:", nc.titulo || "[sem título]"],
-    ["Planta:", plantaAreaDe(nc).planta || PLANTA_PADRAO],
-    ["Área:", plantaAreaDe(nc).area],
+    ["Planta/Área:", plantaAreaDe(nc).planta_area],
     ["Posto:", normalizarPosto(nc.posto, nc)]];
   [["Projeto:", nc.projeto], ["Cliente:", nc.cliente],
    ["Dimensões Nominais:", nc.dimensoes]].forEach(function (pair) {
@@ -3284,6 +3441,11 @@ function buildNcPdf(ncOriginal, photos) {
     return nc[dim.chave];
   }).map(function (dim) { return dim.rotulo + ": " + nc[dim.chave]; });
   if (niveis.length) meta.push(["Avaliação:", niveis.join(" · ")]);
+  if (nc.versao || corrigidoPorAdmin(nc)) {
+    meta.push(["Versão:", String(nc.versao || "—") +
+      (corrigidoPorAdmin(nc)
+        ? " · Corrigido pelo administrador (ver histórico)" : "")]);
+  }
   var metaPad = 12, metaLabelW = 118;
   var metaLines = meta.map(function (pair) {
     return wrapText(pair[1], CONTENT_W - metaPad * 2 - metaLabelW, 10);
@@ -3372,6 +3534,7 @@ function buildNcPdf(ncOriginal, photos) {
     String(nc.verificador || "").trim() || "[verificador]", 11, "F2", INK);
   pdf.y -= 15;
   pdf.text(MARGIN, pdf.y, "Verificação e Controle", 10, "F1", GRAY_CG10);
+  auditoriaPdfSection(pdf, nextSectionNumber, nc);
   if (photos.length > 0) {
     pdf.ensure(320);
     var fotosSectionNumber = nextSectionNumber();
@@ -3485,13 +3648,12 @@ function canSharePdf(file) {
   } catch (e) { return false; }
 }
 
-/* ================= Plantas e Áreas =================
-   Cadastro de planta/área/postos/checklist. Sem servidor, fica
-   neste aparelho (localStorage), já com Rev. 06 e Sakarya/
-   Retrabalho Sakarya. Com servidor, GET /plantas-areas carrega a
-   config da equipe (e guarda cópia local); administrador cria/
-   edita via POST /plantas-areas[/{id}]. Verificador fica travado
-   na planta/área do cadastro; administrador escolhe no report. */
+/* ================= Planta/Área (campo único) =================
+   Cadastro de Planta/Área/postos/checklist. Sem servidor, fica
+   neste aparelho, já com Rev. 06 e Retrabalho Sakarya. Com
+   servidor, GET /plantas-areas carrega a config da equipe;
+   administrador cria/edita via POST /plantas-areas[/{id}].
+   Verificador fica travado na Planta/Área do cadastro. */
 var plantasAreasConfig = null;
 var plantasAreasFonte = "local";
 function idNumericoOuNull(id) {
@@ -3500,66 +3662,64 @@ function idNumericoOuNull(id) {
   return isFinite(n) && String(n) === String(id).trim() ? n : null;
 }
 function areaPadraoConfig() {
-  return { id: "local-rev06-area", plant_id: "local-rev06-planta",
-    planta: PLANTA_PADRAO, nome: AREA_PADRAO,
-    postos: postosRev06Config(), active: true };
+  return { id: "local-rev06", plant_id: "local-rev06-planta",
+    planta_area: AREA_PADRAO, planta: AREA_PADRAO, nome: AREA_PADRAO,
+    area: AREA_PADRAO, postos: postosRev06Config(), active: true };
 }
 function areaSakaryaConfig() {
-  return { id: "local-sakarya-area", plant_id: "local-sakarya-planta",
-    planta: PLANTA_SAKARYA, nome: AREA_SAKARYA,
-    postos: postosSakaryaConfig(), active: true };
+  return { id: "local-sakarya", plant_id: "local-sakarya-planta",
+    planta_area: AREA_SAKARYA, planta: AREA_SAKARYA, nome: AREA_SAKARYA,
+    area: AREA_SAKARYA, postos: postosSakaryaConfig(), active: true };
 }
 function plantasAreasPadrao() {
-  var rev06 = areaPadraoConfig();
-  var sakarya = areaSakaryaConfig();
-  return { plantas: [
-      { id: rev06.plant_id, nome: rev06.planta, areas: [rev06] },
-      { id: sakarya.plant_id, nome: sakarya.planta, areas: [sakarya] }
-    ], areas: [rev06, sakarya] };
+  var entradas = [areaPadraoConfig(), areaSakaryaConfig()];
+  return { plantas_areas: entradas, plantas: entradas,
+    areas: entradas };
 }
 function normalizarAreaConfig(raw, plantaNome, plantId) {
   raw = raw || {};
-  var nome = String(raw.nome || raw.name || raw.area || "").trim();
-  if (!nome) return null;
-  var planta = String(raw.planta || raw.plant || plantaNome || "").trim();
-  if (nome === AREA_SAKARYA) planta = PLANTA_SAKARYA;
-  if (!planta) planta = areaEhRev06(nome) ? PLANTA_PADRAO : "";
+  var nome = plantaAreaDe({
+    planta_area: raw.planta_area || raw.plantaArea || "",
+    planta: raw.planta || raw.plant || plantaNome || "",
+    area: raw.nome || raw.name || raw.area || ""
+  }).planta_area;
+  /* Entrada legada só com planta placeholder/Sakarya também funde;
+     sem nome nenhum, não é cadastro. */
+  if (!String(raw.nome || raw.name || raw.area || raw.planta_area ||
+      raw.plantaArea || raw.planta || raw.plant || plantaNome || "")
+      .trim()) return null;
   var area = {
-    id: raw.id != null ? raw.id : (raw.area_id != null ? raw.area_id : null),
+    id: raw.id != null ? raw.id
+      : (raw.area_id != null ? raw.area_id
+        : (raw.planta_area_id != null ? raw.planta_area_id : null)),
     plant_id: raw.plant_id != null ? raw.plant_id
       : (raw.planta_id != null ? raw.planta_id
         : (plantId != null ? plantId : null)),
-    planta: planta, nome: nome,
+    planta_area: nome, planta: nome, nome: nome, area: nome,
     postos: Array.isArray(raw.postos)
       ? raw.postos.map(normalizarPostoConfig).filter(Boolean) : [],
     active: !(raw.active === false || raw.ativo === false)
   };
-  /* Rev. 06 intacta e Sakarya só Inspeção, venha o que vier. */
   if (areaEhRev06(nome)) area.postos = postosRev06Config();
-  if (areaEhSakarya(nome, planta)) {
-    area.planta = PLANTA_SAKARYA;
-    area.postos = postosSakaryaConfig();
-  }
+  if (areaEhSakarya(nome)) area.postos = postosSakaryaConfig();
   return area;
 }
 function normalizarPlantasAreas(data) {
   data = data || {};
-  var plantasRaw = Array.isArray(data.plantas) ? data.plantas : [];
-  var areasRaw = Array.isArray(data.areas) ? data.areas : [];
   var areas = [];
   function adicionarArea(area) {
     if (!area) return;
     var existente = null;
     areas.forEach(function (item) {
       if (existente) return;
-      if (area.id != null && item.id != null &&
-          String(item.id) === String(area.id)) existente = item;
-      else if (item.planta === area.planta && item.nome === area.nome) {
-        existente = item;
-      }
+      if (item.nome === area.nome) existente = item;
+      else if (area.id != null && item.id != null &&
+          String(item.id) === String(area.id) &&
+          idNumericoOuNull(area.id) !== null) existente = item;
     });
     if (existente) {
-      if (existente.id == null) existente.id = area.id;
+      if (idNumericoOuNull(existente.id) === null &&
+          idNumericoOuNull(area.id) !== null) existente.id = area.id;
       if (existente.plant_id == null) existente.plant_id = area.plant_id;
       if (!existente.postos.length && area.postos.length) {
         existente.postos = area.postos;
@@ -3569,79 +3729,33 @@ function normalizarPlantasAreas(data) {
     }
     areas.push(area);
   }
-  areasRaw.forEach(function (raw) {
-    adicionarArea(normalizarAreaConfig(raw));
+  [data.plantas_areas, data.areas, data.plantas].forEach(function (lista) {
+    (Array.isArray(lista) ? lista : []).forEach(function (raw) {
+      raw = raw || {};
+      if (Array.isArray(raw.areas) && raw.areas.length) {
+        raw.areas.forEach(function (rawArea) {
+          adicionarArea(normalizarAreaConfig(
+            rawArea, raw.nome || raw.name || raw.planta || "",
+            raw.id != null ? raw.id : raw.plant_id));
+        });
+      } else {
+        adicionarArea(normalizarAreaConfig(raw));
+      }
+    });
   });
-  var plantas = [];
-  plantasRaw.forEach(function (rawPlanta) {
-    rawPlanta = rawPlanta || {};
-    var nome = String(rawPlanta.nome || rawPlanta.name ||
-      rawPlanta.planta || "").trim();
-    var id = rawPlanta.id != null ? rawPlanta.id
-      : (rawPlanta.plant_id != null ? rawPlanta.plant_id : null);
-    (Array.isArray(rawPlanta.areas) ? rawPlanta.areas : [])
-      .forEach(function (rawArea) {
-        adicionarArea(normalizarAreaConfig(rawArea, nome, id));
-      });
-    if (nome && !plantas.some(function (planta) {
-      return planta.nome === nome ||
-        (id != null && String(planta.id) === String(id));
-    })) {
-      plantas.push({ id: id, nome: nome, areas: [] });
-    }
-  });
-  /* Áreas soltas ganham a planta pelo plant_id/nome. */
-  areas.forEach(function (area) {
-    if (!area.planta && area.plant_id != null) {
-      plantas.forEach(function (planta) {
-        if (String(planta.id) === String(area.plant_id)) {
-          area.planta = planta.nome;
-        }
-      });
-    }
-    if (area.planta && !plantas.some(function (planta) {
-      return planta.nome === area.planta;
-    })) {
-      plantas.push({ id: area.plant_id, nome: area.planta, areas: [] });
-    }
-  });
-  /* Padrões sempre presentes (Rev. 06 + Sakarya), mesmo se o
-     servidor ainda não semeou ou a config local é antiga. */
-  if (!areas.some(function (area) { return areaEhRev06(area.nome); })) {
+  if (!areas.some(function (a) { return areaEhRev06(a.nome); })) {
     adicionarArea(areaPadraoConfig());
   }
-  if (!areas.some(function (area) {
-    return areaEhSakarya(area.nome, area.planta);
-  })) {
+  if (!areas.some(function (a) { return areaEhSakarya(a.nome); })) {
     adicionarArea(areaSakaryaConfig());
   }
-  areas.forEach(function (area) {
-    if (!plantas.some(function (planta) {
-      return planta.nome === area.planta;
-    })) {
-      plantas.push({ id: area.plant_id, nome: area.planta, areas: [] });
-    }
-  });
-  plantas.forEach(function (planta) {
-    planta.areas = areas.filter(function (area) {
-      return area.planta === planta.nome ||
-        (planta.id != null && area.plant_id != null &&
-         String(area.plant_id) === String(planta.id));
-    });
-    planta.areas.forEach(function (area) {
-      if (area.plant_id == null) area.plant_id = planta.id;
-    });
-  });
-  return { plantas: plantas, areas: areas };
+  return { plantas_areas: areas, plantas: areas, areas: areas };
 }
 function configAreasFlat() {
   if (!plantasAreasConfig) return plantasAreasPadrao().areas;
   return plantasAreasConfig.areas || [];
 }
-function configPlantas() {
-  if (!plantasAreasConfig) return plantasAreasPadrao().plantas;
-  return plantasAreasConfig.plantas || [];
-}
+function configPlantas() { return configAreasFlat(); }
 function findAreaConfig(planta, area, areaId, plantId) {
   var areas = configAreasFlat();
   var achada = null;
@@ -3652,25 +3766,23 @@ function findAreaConfig(planta, area, areaId, plantId) {
     });
     if (achada) return achada;
   }
+  if (plantId != null && plantId !== "") {
+    areas.forEach(function (item) {
+      if (!achada && item.plant_id != null &&
+          String(item.plant_id) === String(plantId)) achada = item;
+    });
+    if (achada && !planta && !area) return achada;
+    achada = null;
+  }
+  if (!planta && !area) return null;
+  var alvo = plantaAreaDe({ planta: planta, area: area }).planta_area;
   areas.forEach(function (item) {
-    if (achada) return;
-    if (area && item.nome !== area) return;
-    if (planta && item.planta !== planta &&
-        !(plantId != null && item.plant_id != null &&
-          String(item.plant_id) === String(plantId))) return;
-    achada = item;
+    if (!achada && item.nome === alvo) achada = item;
   });
   return achada;
 }
 function findPlantaConfig(planta, plantId) {
-  var achada = null;
-  configPlantas().forEach(function (item) {
-    if (achada) return;
-    if (plantId != null && plantId !== "" && item.id != null &&
-        String(item.id) === String(plantId)) achada = item;
-    else if (planta && item.nome === planta) achada = item;
-  });
-  return achada;
+  return findAreaConfig(planta, "", null, plantId);
 }
 function salvarConfigLocal() {
   if (plantasAreasConfig) lsSet(LS_PLANTAS_AREAS, plantasAreasConfig);
@@ -3710,7 +3822,8 @@ function parsePostosTexto(texto) {
   return postos;
 }
 function usuarioPlantaArea(usuario) {
-  if (!usuario) return { planta: PLANTA_PADRAO, area: AREA_PADRAO,
+  if (!usuario) return { planta_area: AREA_PADRAO,
+    planta: AREA_PADRAO, area: AREA_PADRAO,
     plant_id: null, area_id: null };
   var areaObj = findAreaConfig(
     usuario.planta || usuario.plant || "",
@@ -3718,13 +3831,16 @@ function usuarioPlantaArea(usuario) {
     usuario.area_id != null ? usuario.area_id : null,
     usuario.plant_id != null ? usuario.plant_id : null);
   if (areaObj) {
-    return { planta: areaObj.planta, area: areaObj.nome,
+    return { planta_area: areaObj.nome, planta: areaObj.nome,
+      area: areaObj.nome,
       plant_id: areaObj.plant_id, area_id: areaObj.id };
   }
   var pa = plantaAreaDe(usuario);
-  return { planta: pa.planta, area: pa.area,
+  return { planta_area: pa.planta_area, planta: pa.planta,
+    area: pa.area,
     plant_id: usuario.plant_id != null ? usuario.plant_id : null,
-    area_id: usuario.area_id != null ? usuario.area_id : null };
+    area_id: usuario.area_id != null ? usuario.area_id
+      : (usuario.planta_area_id != null ? usuario.planta_area_id : null) };
 }
 function plantaAreaTravada() {
   return !!(typeof serverUrl === "function" && serverUrl() &&
@@ -3756,7 +3872,7 @@ function carregarPlantasAreas(manual) {
     if (!plantasAreasConfig) carregarConfigLocal();
     if (manual && typeof state !== "undefined" && state) {
       state.plantasAreasMsg = "Sem servidor configurado: cadastro de " +
-        "plantas e áreas fica neste aparelho, incluindo Sakarya.";
+        "Planta/Área fica neste aparelho, incluindo Retrabalho Sakarya.";
       render();
     }
     return Promise.resolve(false);
@@ -3792,7 +3908,7 @@ function carregarPlantasAreas(manual) {
     .catch(function (erro) {
       /* Servidor antigo/fora: config local (Rev. 06 + Sakarya) segue. */
       if (!plantasAreasConfig) carregarConfigLocal();
-      state.plantasAreasErro = "Não consegui carregar plantas e áreas " +
+      state.plantasAreasErro = "Não consegui carregar Planta/Área " +
         "do servidor agora; usando o cadastro deste aparelho " +
         "(Rev. 06 e Sakarya). (" + erro.message + ")";
       return false;
@@ -3861,7 +3977,7 @@ var state = {
   confirmNew: false,
   consultaDe: "", consultaAte: "", consultaTurno: "",
   consultaVerificador: "", consultaStatus: "", consultaProjeto: "",
-  consultaPosto: "", consultaPlanta: "", consultaArea: "",
+  consultaPosto: "", consultaPlantaArea: "",
   projetoForm: { id: null, serverId: null, clientId: "", projeto: "",
     cliente: "", dimensoesNominais: "" },
   projetoMsg: "", projetoBusy: false, confirmDeleteProjetoId: null,
@@ -3882,16 +3998,18 @@ var state = {
   authChecked: false, authUser: null, precisaPrimeiroAcesso: false,
   authBusy: false, authErro: "", authMsg: "",
   authForm: { nome: "Gustavo Thomazzo", usuario: "gustavo", senha: "",
-    confirmar: "" },
+    confirmar: "", classificacao: "administrador",
+    confirmarSemAdmin: false },
   senhaForm: { atual: "", nova: "", confirmar: "" },
   usuarios: null, usuariosBusy: false, usuariosMsg: "",
   usuarioForm: { nome: "", usuario: "", papel: "verificador",
+    classificacao: "verificador",
     senha: "", confirmar: "", plant_id: "", area_id: "" },
   usuarioVinculoDraft: {},
   plantasAreasBusy: false, plantasAreasLoaded: false,
   plantasAreasMsg: "", plantasAreasErro: "",
-  plantasAreasForm: { id: null, plant_id: null, planta: "",
-    area: "", postosTexto: "", active: true },
+  plantasAreasForm: { id: null, plant_id: null, planta_area: "",
+    planta: "", area: "", postosTexto: "", active: true },
   redefinirId: null, redefinirForm: { senha: "", confirmar: "" }
 };
 function expandedForTubos(tubos) {
@@ -3947,6 +4065,7 @@ function savePrefs() {
      Verificador travado pelo cadastro não sobrescreve a seleção
      local (sem servidor) de quem usa o aparelho. */
   if (!plantaAreaTravada()) {
+    prefs.planta_area = state.draft.planta_area;
     prefs.planta = state.draft.planta;
     prefs.area = state.draft.area;
     prefs.plant_id = state.draft.plant_id;
@@ -4033,7 +4152,8 @@ function reportToServer(d, status) {
       /* Um report por planta/área/posto/turno, com snapshot do
          checklist. Posto sem tubos: parametros dict item ->
          {status, detail, value}. */
-      planta: pa.planta, area: pa.area,
+      planta_area: pa.planta_area, planta: pa.planta, area: pa.area,
+      motivo_correcao: String(d.motivoCorrecao || "").trim(),
       plant_id: idNumericoOuNull(d.plant_id),
       area_id: idNumericoOuNull(d.area_id),
       posto: posto,
@@ -4052,11 +4172,12 @@ function reportToServer(d, status) {
       })
     },
     /* Até 12 fotos, todas do posto deste report. */
+    motivo_correcao: String(d.motivoCorrecao || "").trim(),
     fotos: (d.fotos || []).filter(function (f) { return f.dataUrl; })
       .slice(0, MAX_FOTOS).map(function (foto, i) {
         return { name: "foto-" + (i + 1) + ".jpg", legenda: foto.legenda || "",
           associacao: foto.associacao || "", posto: posto,
-          planta: pa.planta, area: pa.area,
+          planta_area: pa.planta_area, planta: pa.planta, area: pa.area,
           dataUrl: foto.dataUrl };
       })
   };
@@ -4102,19 +4223,29 @@ function postToServer(payload) {
     });
   });
 }
-function markServerSaved(clientId, serverId, savedAt, verificador) {
+function markServerSaved(clientId, serverId, savedAt, verificador, data) {
   var localId = Number(String(clientId).replace(/^html-/, ""));
-  historyReports.forEach(function (r) {
-    if (r.id === localId) {
-      r.serverId = serverId; r.serverSavedAt = savedAt;
-      if (verificador) r.senderName = verificador;
+  function aplicar(r) {
+    r.serverId = serverId; r.serverSavedAt = savedAt;
+    if (verificador) r.senderName = verificador;
+    if (data) {
+      if (data.versao != null) r.versao = data.versao;
+      if (Array.isArray(data.auditoria)) r.auditoria = auditoriaDe(data);
+      r.corrigido_por_admin = corrigidoPorAdmin(data);
+      r.ultima_correcao_admin = ultimaCorrecaoAdmin(data);
+      if (data.planta_area) {
+        r.planta_area = data.planta_area;
+        r.planta = data.planta_area; r.area = data.planta_area;
+      }
+      r.motivoCorrecao = "";
     }
+  }
+  historyReports.forEach(function (r) {
+    if (r.id === localId) aplicar(r);
   });
   lsSet(LS_HISTORY, historyReports);
   if (state.draft && state.draft.id === localId) {
-    state.draft.serverId = serverId;
-    state.draft.serverSavedAt = savedAt;
-    if (verificador) state.draft.senderName = verificador;
+    aplicar(state.draft);
     autosaveDraft();
   }
   setServerQueue(serverQueue().filter(function (item) {
@@ -4147,7 +4278,42 @@ function serverStatusText(d) {
    sem conta, histórico só neste aparelho. */
 function authPapelLabel(papel) {
   return papel === "administrador" ? "Administrador"
-    : papel === "gestor" ? "Gestor / consulta" : "Verificador";
+    : papel === "gestor" ? "Gestor" : "Verificador";
+}
+var CLASSIFICACOES = [
+  { valor: "administrador", rotulo: "Administrador",
+    descricao: "Faz tudo: verifica, consulta/analisa, cadastra usuários e Planta/Área e corrige report/NC final ou de outra pessoa, sempre com motivo e histórico." },
+  { valor: "verificador", rotulo: "Verificador",
+    descricao: "Realiza verificações: monta e salva report/NC próprios e consulta a equipe. Não altera registro de outra pessoa." },
+  { valor: "gestor", rotulo: "Gestor",
+    descricao: "Somente consultas e análises: visualiza e baixa PDF/CSV. Não monta, não salva e não edita." }
+];
+function classificacaoDescricao(papel) {
+  var achada = CLASSIFICACOES.filter(function (c) {
+    return c.valor === papel;
+  })[0];
+  return achada ? achada.descricao : "";
+}
+function classificacaoOptionsHtml(selecionada, id, dataAttr) {
+  return '<select class="input" id="' + id + '"' +
+    (dataAttr ? " " + dataAttr : "") + ">" +
+    CLASSIFICACOES.map(function (c) {
+      return '<option value="' + c.valor + '"' +
+        (selecionada === c.valor ? " selected" : "") + ">" +
+        c.rotulo + "</option>";
+    }).join("") + "</select>" +
+    '<p class="small-dim" style="margin:.35rem 0 0">' +
+    esc(classificacaoDescricao(selecionada)) + "</p>";
+}
+function precisaMotivoAdminReport(d) {
+  return !!(serverUrl() && authEhAdmin() && d &&
+    (d.serverId != null || d.serverSavedAt));
+}
+function precisaMotivoAdminNc(nc) {
+  return !!(serverUrl() && authEhAdmin() && nc && nc.id != null &&
+    (nc.status === "fechada" ||
+     (nc.owner_user_id != null && state.authUser &&
+      Number(nc.owner_user_id) !== Number(state.authUser.id))));
 }
 function authEhGestor() {
   return !!(state.authUser && state.authUser.role === "gestor");
@@ -4289,9 +4455,23 @@ function verificarAuth() {
 function authEntrar(primeiro) {
   var f = state.authForm;
   state.authBusy = true; state.authErro = ""; render();
+  if (primeiro && f.classificacao !== "administrador" &&
+      !f.confirmarSemAdmin) {
+    state.authBusy = false;
+    state.authErro = "Você escolheu " +
+      authPapelLabel(f.classificacao) + " para o primeiro usuário. " +
+      "Assim o sistema fica sem administrador: ninguém cadastra " +
+      "usuários/Planta/Área nem corrige registros. Confirme no " +
+      "aviso abaixo ou volte para Administrador (recomendado).";
+    render();
+    return;
+  }
   var corpo = primeiro
     ? { nome: f.nome, usuario: f.usuario, senha: f.senha,
-        confirmar_senha: f.confirmar }
+        confirmar_senha: f.confirmar,
+        classificacao: f.classificacao, papel: f.classificacao,
+        confirmar_sem_admin: !!f.confirmarSemAdmin,
+        confirmar_sem_administrador: !!f.confirmarSemAdmin }
     : { usuario: f.usuario, senha: f.senha };
   authPost(primeiro ? "/auth/primeiro-acesso" : "/auth/login", corpo)
     .then(function (data) { authDepoisLogin(data.usuario, data.mensagem); })
@@ -4345,13 +4525,18 @@ function criarUsuario() {
   state.usuariosBusy = true; state.usuariosMsg = ""; render();
   var vinculo = findAreaConfig("", "", f.area_id, f.plant_id);
   authPost("/auth/usuarios", { nome: f.nome, usuario: f.usuario,
-    papel: f.papel, senha: f.senha, confirmar_senha: f.confirmar,
+    classificacao: f.classificacao || f.papel,
+    papel: f.classificacao || f.papel,
+    senha: f.senha, confirmar_senha: f.confirmar,
     plant_id: idNumericoOuNull(f.plant_id),
     area_id: idNumericoOuNull(f.area_id),
-    planta: vinculo ? vinculo.planta : "",
+    planta_area_id: idNumericoOuNull(f.area_id),
+    planta_area: vinculo ? vinculo.nome : "",
+    planta: vinculo ? vinculo.nome : "",
     area: vinculo ? vinculo.nome : "" })
     .then(function (data) {
       state.usuarioForm = { nome: "", usuario: "", papel: "verificador",
+        classificacao: "verificador",
         senha: "", confirmar: "", plant_id: "", area_id: "" };
       state.usuariosMsg = data.mensagem;
       state.usuariosBusy = false;
@@ -4416,13 +4601,31 @@ function loginHtml() {
   var inner = '<p class="eyebrow">DPV — Digitalização do Processo de Verificação</p>' +
     '<h1 class="title">' + (primeiro ? "Primeiro acesso" : "Entrar no DPV") + "</h1>" +
     '<p class="subline">' + (primeiro
-      ? "Crie o administrador Gustavo com a senha que você definir agora. Não existe senha padrão; guarde essa senha."
-      : "Entre com seu usuário da equipe para montar reports, registrar não conformidades e consultar a análise.") +
+      ? "Crie o primeiro usuário com a classificação e a senha que você definir agora. Não existe senha padrão; guarde essa senha. Por segurança, o recomendado é Administrador."
+      : "Entre com seu usuário da equipe. Verificador realiza verificações; Gestor só consulta/analisa e baixa; Administrador faz tudo e corrige com histórico.") +
     "</p>";
   if (state.authMsg) inner += '<p class="notice" role="status">' + esc(state.authMsg) + "</p>";
   if (state.authErro) inner += '<p class="notice" role="alert">' + esc(state.authErro) + "</p>";
   inner += '<section class="card"><div style="display:grid;gap:.7rem">';
-  if (primeiro) inner += campoAuth("auth-nome", "Nome completo", "text", f.nome, "name");
+  if (primeiro) {
+    inner += campoAuth("auth-nome", "Nome completo", "text", f.nome, "name");
+    inner += '<div><label class="label" for="auth-classificacao">' +
+      "Classificação do primeiro usuário</label>" +
+      classificacaoOptionsHtml(f.classificacao, "auth-classificacao") +
+      "</div>";
+    if (f.classificacao !== "administrador") {
+      inner += '<div class="error-box" role="alert"><strong>Aviso:</strong> ' +
+        "se o primeiro usuário for " + esc(authPapelLabel(f.classificacao)) +
+        ", o sistema fica <strong>sem administrador</strong>: ninguém " +
+        "cadastra usuários ou Planta/Área, redefine senhas ou corrige " +
+        "report/NC final. O recomendado é criar o primeiro usuário " +
+        "como Administrador." +
+        '<label class="consolidado-check" style="margin-top:.6rem">' +
+        '<input type="checkbox" id="auth-confirmar-sem-admin"' +
+        (f.confirmarSemAdmin ? " checked" : "") +
+        ' /><span>Entendi e confirmo: criar sem administrador mesmo assim.</span></label></div>';
+    }
+  }
   inner += campoAuth("auth-usuario", "Usuário", "text", f.usuario, "username");
   inner += campoAuth("auth-senha", primeiro ? "Senha que você vai usar" : "Senha",
     "password", f.senha, primeiro ? "new-password" : "current-password");
@@ -4434,7 +4637,9 @@ function loginHtml() {
     '<button type="button" class="btn btn-primary" ' +
     (state.authBusy ? "disabled " : "") + 'data-action="' +
     (primeiro ? "auth-primeiro" : "auth-login") + '">' +
-    (state.authBusy ? "Aguarde…" : primeiro ? "Criar administrador e entrar" : "Entrar") +
+    (state.authBusy ? "Aguarde…" : primeiro
+      ? "Criar " + authPapelLabel(f.classificacao) + " e entrar"
+      : "Entrar") +
     "</button></div>" +
     '<p class="small-dim" style="margin:.8rem 0 0">Esqueceu a senha? ' +
     "Peça ao administrador para redefinir em Usuários. A sessão dura 12 horas.</p>" +
@@ -4452,9 +4657,11 @@ function contaHtml() {
   var html = '<div style="margin-top:.9rem;border-top:1px solid var(--border);padding-top:.9rem">' +
     '<p style="margin:0;font-weight:600">Sua conta</p>' +
     '<p style="margin:.4rem 0 0">' + esc(u.nome) + " (" + esc(u.username) +
-    ") · " + esc(authPapelLabel(u.role)) + " · " +
-    esc(usuarioPlantaArea(u).planta) + " · " +
-    esc(usuarioPlantaArea(u).area) + "</p>";
+    ") · Classificação: <strong>" + esc(authPapelLabel(u.role)) +
+    "</strong> · Planta/Área: " +
+    esc(usuarioPlantaArea(u).planta_area) + "</p>" +
+    '<p class="small-dim" style="margin:.35rem 0 0">' +
+    esc(u.permissoes || classificacaoDescricao(u.role)) + "</p>";
   if (state.authMsg) html += '<p class="small-dim">' + esc(state.authMsg) + "</p>";
   if (state.authErro) html += '<p class="small-dim">' + esc(state.authErro) + "</p>";
   html += '<div style="display:grid;gap:.6rem;margin-top:.7rem">' +
@@ -4470,87 +4677,57 @@ function contaHtml() {
     "</div></div>";
   return html;
 }
-/* Opções planta/área para seletores (report, consulta, vínculo). */
-function areasAtivasOuAtual(atualArea, atualPlanta) {
+/* Opções do campo único Planta/Área para seletores. */
+function areasAtivasOuAtual(atual) {
+  var valor = atual ? plantaAreaDe(
+    typeof atual === "object" ? atual : { area: atual }).planta_area : "";
   return configAreasFlat().filter(function (area) {
-    return area.active || (area.nome === atualArea &&
-      area.planta === atualPlanta);
+    return area.active || area.nome === valor;
   });
 }
-function opcoesPlantaHtml(plantaAtual, incluirTodas) {
-  var plantas = [];
-  configPlantas().forEach(function (planta) {
-    if (planta.nome && plantas.indexOf(planta.nome) === -1) {
-      plantas.push(planta.nome);
-    }
-  });
-  if (plantaAtual && plantas.indexOf(plantaAtual) === -1) {
-    plantas.push(plantaAtual);
+function opcoesPlantaAreaHtml(atual, incluirTodas) {
+  var valor = atual ? plantaAreaDe(
+    typeof atual === "object" ? atual : { area: atual }).planta_area : "";
+  var areas = areasAtivasOuAtual(valor);
+  if (valor && !areas.some(function (a) { return a.nome === valor; })) {
+    areas.push({ nome: valor, active: true });
   }
   return (incluirTodas
-      ? '<option value=""' + (!plantaAtual ? " selected" : "") +
-        ">Todas as plantas</option>" : "") +
-    plantas.map(function (nome) {
-      return '<option value="' + esc(nome) + '"' +
-        (nome === plantaAtual ? " selected" : "") + ">" +
-        esc(nome) + "</option>";
-    }).join("");
-}
-function opcoesAreaHtml(plantaAtual, areaAtual, incluirTodas) {
-  var areas = areasAtivasOuAtual(areaAtual, plantaAtual).filter(
-    function (area) {
-      return !plantaAtual || area.planta === plantaAtual;
-    });
-  if (areaAtual && !areas.some(function (area) {
-    return area.nome === areaAtual;
-  })) {
-    areas.push({ nome: areaAtual, planta: plantaAtual, active: true });
-  }
-  return (incluirTodas
-      ? '<option value=""' + (!areaAtual ? " selected" : "") +
-        ">Todas as áreas</option>" : "") +
+      ? '<option value=""' + (!valor ? " selected" : "") +
+        ">Todas as Plantas/Áreas</option>" : "") +
     areas.map(function (area) {
       return '<option value="' + esc(area.nome) + '"' +
-        (area.nome === areaAtual ? " selected" : "") + ">" +
+        (area.nome === valor ? " selected" : "") + ">" +
         esc(area.nome) + (area.active ? "" : " (inativa)") + "</option>";
     }).join("");
 }
+function opcoesPlantaHtml(atual, incluirTodas) {
+  return opcoesPlantaAreaHtml(atual, incluirTodas);
+}
+function opcoesAreaHtml(plantaAtual, areaAtual, incluirTodas) {
+  return opcoesPlantaAreaHtml(areaAtual || plantaAtual, incluirTodas);
+}
 function vinculoSelectsHtml(prefixo, plantId, areaId, dataAttr) {
   var atual = findAreaConfig("", "", areaId, plantId);
-  var plantaAtual = atual ? atual.planta : "";
-  var plantas = configPlantas();
-  var opcoesPlanta = '<option value="">Padrão — ' + esc(PLANTA_PADRAO) +
-    " / " + esc(AREA_PADRAO) + "</option>" + plantas.map(function (planta) {
-      var valor = planta.id != null ? String(planta.id) : planta.nome;
-      return '<option value="' + esc(valor) + '"' +
-        (planta.nome === plantaAtual ? " selected" : "") + ">" +
-        esc(planta.nome) + "</option>";
-    }).join("");
-  var areas = configAreasFlat().filter(function (area) {
-    return !plantaAtual || area.planta === plantaAtual;
-  });
-  var opcoesArea = '<option value="">Padrão — ' + esc(AREA_PADRAO) +
-    "</option>" + areas.map(function (area) {
+  var opcoes = '<option value="">Padrão — ' + esc(AREA_PADRAO) +
+    "</option>" + configAreasFlat().map(function (area) {
       var valor = area.id != null ? String(area.id) : area.nome;
       var local = idNumericoOuNull(area.id) === null && serverUrl();
       return '<option value="' + esc(valor) + '"' +
-        (atual && area.nome === atual.nome &&
-         area.planta === atual.planta ? " selected" : "") + ">" +
-        esc(area.nome) + (local ? " (local — salve em Plantas e Áreas)" : "") +
+        (atual && area.nome === atual.nome ? " selected" : "") + ">" +
+        esc(area.nome) +
+        (local ? " (local — salve em Planta/Área)" : "") +
         (area.active ? "" : " (inativa)") + "</option>";
     }).join("");
-  return '<div class="grid2" style="margin-top:.6rem">' +
-    '<div><label class="label" for="' + prefixo + 'planta">Planta do cadastro</label>' +
-    '<select class="input" id="' + prefixo + 'planta" ' + dataAttr +
-    '="planta">' + opcoesPlanta + "</select></div>" +
-    '<div><label class="label" for="' + prefixo + 'area">Área do cadastro</label>' +
-    '<select class="input" id="' + prefixo + 'area" ' + dataAttr +
-    '="area">' + opcoesArea + "</select></div></div>" +
-    '<p class="small-dim" style="margin:.35rem 0 0">Verificador fica travado nesta planta/área ao montar report e NC. Administrador pode escolher outra no report.</p>';
+  return '<div style="margin-top:.6rem"><label class="label" for="' +
+    prefixo + 'planta-area">Planta/Área do cadastro</label>' +
+    '<select class="input" id="' + prefixo + 'planta-area" ' + dataAttr +
+    '="area">' + opcoes + "</select>" +
+    '<p class="small-dim" style="margin:.35rem 0 0">Verificador fica travado nesta Planta/Área ao montar report e NC. Administrador pode escolher outra no report.</p></div>';
 }
 function novaPlantaAreaForm() {
-  state.plantasAreasForm = { id: null, plant_id: null, planta: "",
-    area: "", postosTexto: "", active: true };
+  state.plantasAreasForm = { id: null, plant_id: null, planta_area: "",
+    planta: "", area: "", postosTexto: "", active: true };
   state.plantasAreasMsg = "";
   state.plantasAreasErro = "";
   render();
@@ -4559,7 +4736,7 @@ function editarPlantaArea(areaId, plantaNome, areaNome) {
   var area = findAreaConfig(plantaNome, areaNome, areaId);
   if (!area) return;
   state.plantasAreasForm = { id: area.id, plant_id: area.plant_id,
-    planta: area.planta, area: area.nome,
+    planta_area: area.nome, planta: area.nome, area: area.nome,
     postosTexto: postosTextoDeArea(area), active: area.active };
   state.plantasAreasMsg = "";
   state.plantasAreasErro = "";
@@ -4568,11 +4745,13 @@ function editarPlantaArea(areaId, plantaNome, areaNome) {
 }
 function salvarPlantaArea(dados) {
   var form = dados || state.plantasAreasForm;
-  var planta = String(form.planta || "").trim();
-  var nomeArea = String(form.area || "").trim();
-  if (nomeArea === AREA_SAKARYA) planta = PLANTA_SAKARYA;
-  if (!planta || !nomeArea) {
-    state.plantasAreasErro = "Informe planta e área para salvar.";
+  var nomeArea = plantaAreaDe({
+    planta_area: form.planta_area || "",
+    planta: form.planta || "", area: form.area || ""
+  }).planta_area;
+  var planta = nomeArea;
+  if (!String(form.planta_area || form.area || form.planta || "").trim()) {
+    state.plantasAreasErro = "Informe a Planta/Área para salvar.";
     render();
     return Promise.resolve(false);
   }
@@ -4591,19 +4770,21 @@ function salvarPlantaArea(dados) {
       : (existente ? existente.id : null),
     plant_id: form.plant_id != null ? form.plant_id
       : (existente ? existente.plant_id : null),
-    planta: planta, nome: nomeArea, postos: postos,
+    planta_area: nomeArea, planta: nomeArea, nome: nomeArea,
+    area: nomeArea, postos: postos,
     active: form.active !== false
   });
   if (serverUrl()) {
     if (!authEhAdmin()) {
       state.plantasAreasErro = "Somente o administrador cadastra " +
-        "plantas e áreas no servidor.";
+        "Planta/Área no servidor.";
       render();
       return Promise.resolve(false);
     }
     var idServidor = idNumericoOuNull(areaObj.id);
-    var payload = { tipo: "area", planta: areaObj.planta, area: areaObj.nome,
-      nome: areaObj.nome,
+    var payload = { tipo: "planta_area",
+      planta_area: areaObj.nome, planta: areaObj.nome,
+      area: areaObj.nome, nome: areaObj.nome,
       plant_id: idNumericoOuNull(areaObj.plant_id),
       area_id: idServidor, postos: areaObj.postos,
       active: areaObj.active };
@@ -4615,15 +4796,15 @@ function salvarPlantaArea(dados) {
       .then(function (data) {
         state.plantasAreasBusy = false;
         state.plantasAreasMsg = (data && data.mensagem) ||
-          ("Planta/área salva no servidor: " + areaObj.planta +
-           " · " + areaObj.nome + ".");
+          ("Planta/Área salva no servidor: " + areaObj.nome + ".");
         state.plantasAreasLoaded = false;
         return carregarPlantasAreas(false).then(function () {
           var salva = findAreaConfig(areaObj.planta, areaObj.nome);
           if (salva) {
             state.plantasAreasForm = { id: salva.id,
-              plant_id: salva.plant_id, planta: salva.planta,
-              area: salva.nome, postosTexto: postosTextoDeArea(salva),
+              plant_id: salva.plant_id, planta_area: salva.nome,
+              planta: salva.nome, area: salva.nome,
+              postosTexto: postosTextoDeArea(salva),
               active: salva.active };
           }
           render();
@@ -4632,7 +4813,7 @@ function salvarPlantaArea(dados) {
       })
       .catch(function (erro) {
         state.plantasAreasBusy = false;
-        state.plantasAreasErro = "Não consegui salvar planta/área no " +
+        state.plantasAreasErro = "Não consegui salvar Planta/Área no " +
           "servidor: " + erro.message;
         render();
         return false;
@@ -4644,12 +4825,13 @@ function salvarPlantaArea(dados) {
   config.areas.forEach(function (item) {
     if (!achou && ((areaObj.id != null &&
         String(item.id) === String(areaObj.id)) ||
-        (item.planta === areaObj.planta && item.nome === areaObj.nome))) {
+        item.nome === areaObj.nome)) {
       achou = item;
     }
   });
   if (achou) {
-    achou.planta = areaObj.planta; achou.nome = areaObj.nome;
+    achou.planta_area = areaObj.nome; achou.planta = areaObj.nome;
+    achou.nome = areaObj.nome; achou.area = areaObj.nome;
     achou.postos = areaObj.postos; achou.active = areaObj.active;
     if (achou.plant_id == null) achou.plant_id = areaObj.plant_id;
     areaObj = achou;
@@ -4666,8 +4848,9 @@ function salvarPlantaArea(dados) {
     areaObj.id, areaObj.plant_id);
   if (salvaLocal) {
     state.plantasAreasForm = { id: salvaLocal.id,
-      plant_id: salvaLocal.plant_id, planta: salvaLocal.planta,
-      area: salvaLocal.nome, postosTexto: postosTextoDeArea(salvaLocal),
+      plant_id: salvaLocal.plant_id, planta_area: salvaLocal.nome,
+      planta: salvaLocal.nome, area: salvaLocal.nome,
+      postosTexto: postosTextoDeArea(salvaLocal),
       active: salvaLocal.active };
     /* Editou a área do report em montagem: checklist acompanha,
        preservando tubos/itens de mesmo nome. */
@@ -4681,15 +4864,15 @@ function salvarPlantaArea(dados) {
     }
   }
   state.plantasAreasErro = "";
-  state.plantasAreasMsg = "Planta/área salva neste aparelho: " +
-    areaObj.planta + " · " + areaObj.nome + ".";
+  state.plantasAreasMsg = "Planta/Área salva neste aparelho: " +
+    areaObj.nome + ".";
   setNotice(state.plantasAreasMsg);
   return Promise.resolve(true);
 }
 function plantasAreasHtml(prefixo) {
   prefixo = prefixo || "pa-";
   var form = state.plantasAreasForm;
-  var editando = form.id != null || form.area;
+  var editando = form.id != null || form.planta_area || form.area;
   var lista = configAreasFlat().map(function (area) {
     var postos = postosDaArea(area.nome, area.planta, area);
     var resumoPostos = areaEhSakarya(area.nome, area.planta)
@@ -4699,7 +4882,7 @@ function plantasAreasHtml(prefixo) {
             ": " + (cfg.itens || []).join(", ");
         }).join(" · ");
     return '<article class="card" style="margin-top:.7rem"><strong>' +
-      esc(area.planta) + " · " + esc(area.nome) + "</strong>" +
+      esc(area.nome) + "</strong>" +
       (area.active ? "" : ' <span class="tag tag-warn">inativa</span>') +
       '<p class="small-dim" style="margin:.35rem 0 0">' +
       esc(resumoPostos || "Sem postos configurados.") + "</p>" +
@@ -4721,9 +4904,9 @@ function plantasAreasHtml(prefixo) {
   }).join("");
   var inner = '<p class="small-dim" style="margin:0">' +
     (serverUrl()
-      ? "Cadastro no servidor da qualidade (administrador). Verificador fica travado na planta/área do cadastro dele; administrador escolhe no Montar Report."
-      : "Sem servidor, o cadastro fica neste aparelho e a seleção de planta/área/posto é lembrada aqui. Sakarya já vem cadastrada.") +
-    " Rev. 06 mantém os 8 postos intactos; Sakarya não tem seletor de postos.</p>";
+      ? "Cadastro no servidor da qualidade (administrador). Planta é a área: um campo só. Verificador fica travado na Planta/Área do cadastro dele; administrador escolhe no Montar Report."
+      : "Sem servidor, o cadastro fica neste aparelho e a seleção de Planta/Área/posto é lembrada aqui. Retrabalho Sakarya já vem cadastrado.") +
+    " Rev. 06 mantém os 8 postos intactos; Retrabalho Sakarya não tem seletor de postos.</p>";
   if (state.plantasAreasErro) {
     inner += '<p class="error-box" role="alert">' +
       esc(state.plantasAreasErro) + "</p>";
@@ -4733,32 +4916,30 @@ function plantasAreasHtml(prefixo) {
       esc(state.plantasAreasMsg) + "</p>";
   }
   inner += '<div style="display:grid;gap:.6rem;margin-top:.75rem">' +
-    '<div><label class="label" for="' + prefixo + 'planta">Planta</label>' +
-    '<input class="input" id="' + prefixo + 'planta" data-pa-field="planta" autocomplete="off" placeholder="Ex.: ' +
-    esc(PLANTA_PADRAO) + '" value="' + esc(form.planta) + '" /></div>' +
-    '<div><label class="label" for="' + prefixo + 'area">Área</label>' +
-    '<input class="input" id="' + prefixo + 'area" data-pa-field="area" autocomplete="off" placeholder="Ex.: ' +
-    esc(AREA_PADRAO) + '" value="' + esc(form.area) + '" /></div>' +
+    '<div><label class="label" for="' + prefixo + 'planta-area">Planta/Área</label>' +
+    '<input class="input" id="' + prefixo + 'planta-area" data-pa-field="planta_area" autocomplete="off" placeholder="Ex.: ' +
+    esc(AREA_PADRAO) + '" value="' +
+    esc(form.planta_area || form.area || "") + '" /></div>' +
     '<div><label class="label" for="' + prefixo + 'postos">Postos e checklist (uma linha por posto)</label>' +
     '<textarea class="input" id="' + prefixo + 'postos" data-pa-field="postosTexto" rows="6" placeholder="Posto A | Item 1, Item 2&#10;Posto B | Parâmetro 1, Parâmetro 2 | sem tubos">' +
     esc(form.postosTexto) + "</textarea>" +
-    '<p class="small-dim" style="margin:.35rem 0 0">Formato simples: <strong>posto | item1, item2 | sem tubos</strong> (o “sem tubos” é opcional, para posto de parâmetros). Na Rev. 06 e em Sakarya o checklist é fixo e este texto é só leitura do padrão.</p></div>' +
+    '<p class="small-dim" style="margin:.35rem 0 0">Formato simples: <strong>posto | item1, item2 | sem tubos</strong> (o “sem tubos” é opcional, para posto de parâmetros). Na Rev. 06 e no Retrabalho Sakarya o checklist é fixo e este texto é só leitura do padrão.</p></div>' +
     '<label class="consolidado-check"><input type="checkbox" id="' +
     prefixo + 'ativa" data-pa-field="active"' +
     (form.active ? " checked" : "") +
-    ' /><span>Área ativa (aparece nos seletores)</span></label></div>' +
+    ' /><span>Planta/Área ativa (aparece nos seletores)</span></label></div>' +
     '<div class="row" style="gap:.5rem;flex-wrap:wrap;margin-top:.75rem">' +
     '<button type="button" class="btn btn-primary" ' +
     (state.plantasAreasBusy ? "disabled " : "") +
     'data-action="pa-salvar">' +
     (state.plantasAreasBusy ? "Salvando…" :
-      editando ? "Salvar planta/área" : "Criar planta/área") + "</button>" +
-    '<button type="button" class="btn" data-action="pa-nova">Nova planta/área</button>' +
+      editando ? "Salvar Planta/Área" : "Criar Planta/Área") + "</button>" +
+    '<button type="button" class="btn" data-action="pa-nova">Nova Planta/Área</button>' +
     (serverUrl()
       ? '<button type="button" class="btn" data-action="pa-recarregar">Recarregar do servidor</button>'
       : "") + "</div>" + lista;
-  return sectionHtml("§", "Plantas e Áreas", "var(--accent)",
-    "Planta, área, postos e checklist de cada área do DPV.",
+  return sectionHtml("§", "Planta/Área", "var(--accent)",
+    "Planta/Área (campo único), postos e checklist de cada entrada do DPV.",
     "", inner);
 }
 function plantasAreasSobreHtml() {
@@ -4766,18 +4947,18 @@ function plantasAreasSobreHtml() {
   if (!state.authUser) return "";
   if (authEhAdmin()) {
     return '<div style="margin-top:.9rem;border-top:1px solid var(--border);padding-top:.9rem">' +
-      '<p style="margin:0;font-weight:600">Plantas e Áreas</p>' +
-      '<p class="small-dim" style="margin:.4rem 0 0">Cadastro de planta/área/postos e vínculo dos usuários ficam em Usuários da equipe. Áreas: ' +
+      '<p style="margin:0;font-weight:600">Planta/Área</p>' +
+      '<p class="small-dim" style="margin:.4rem 0 0">Cadastro de Planta/Área/postos e vínculo dos usuários ficam em Usuários da equipe. Entradas: ' +
       esc(configAreasFlat().map(function (area) {
-        return area.planta + " · " + area.nome;
+        return area.nome;
       }).join("; ")) + '.</p>' +
-      '<div class="row" style="margin-top:.6rem"><button type="button" class="btn btn-sm" data-action="aba" data-tab="usuarios">Abrir Plantas e Áreas / Usuários</button></div></div>';
+      '<div class="row" style="margin-top:.6rem"><button type="button" class="btn btn-sm" data-action="aba" data-tab="usuarios">Abrir Planta/Área / Usuários</button></div></div>';
   }
   var vinculo = usuarioPlantaArea(state.authUser);
   return '<div style="margin-top:.9rem;border-top:1px solid var(--border);padding-top:.9rem">' +
-    '<p style="margin:0;font-weight:600">Plantas e Áreas</p>' +
-    '<p class="small-dim" style="margin:.4rem 0 0">Sua planta/área do cadastro: <strong>' +
-    esc(vinculo.planta) + " · " + esc(vinculo.area) + "</strong>." +
+    '<p style="margin:0;font-weight:600">Planta/Área</p>' +
+    '<p class="small-dim" style="margin:.4rem 0 0">Sua Planta/Área do cadastro: <strong>' +
+    esc(vinculo.planta_area) + "</strong>." +
     (plantaAreaTravada()
       ? " O Montar Report fica travado nela."
       : "") + "</p></div>";
@@ -4788,13 +4969,9 @@ function usuariosHtml() {
   var inner = '<div style="display:grid;gap:.6rem">' +
     campoAuth("usuario-nome", "Nome completo", "text", f.nome, "name") +
     campoAuth("usuario-login", "Usuário", "text", f.usuario, "off") +
-    '<div><label class="label" for="usuario-papel">Papel</label>' +
-    '<select class="input" id="usuario-papel">' +
-    ["verificador", "gestor", "administrador"].map(function (papel) {
-      return '<option value="' + papel + '"' +
-        (f.papel === papel ? " selected" : "") + ">" +
-        authPapelLabel(papel) + "</option>";
-    }).join("") + "</select></div>" +
+    '<div><label class="label" for="usuario-classificacao">Classificação</label>' +
+    classificacaoOptionsHtml(f.classificacao || f.papel,
+      "usuario-classificacao") + "</div>" +
     vinculoSelectsHtml("usuario-", f.plant_id, f.area_id,
       "data-usuario-vinculo") +
     campoAuth("usuario-senha", "Senha inicial", "password", f.senha, "new-password") +
@@ -4806,8 +4983,8 @@ function usuariosHtml() {
     '<button type="button" class="btn" data-action="usuarios-recarregar">Recarregar lista</button></div>' +
     '<p class="small-dim">O nome completo cadastrado preenche sozinho o ' +
     "Nome do verificador ao entrar. Verificador monta e salva report/NC " +
-    "e consulta a equipe. Gestor/consulta somente visualiza e baixa " +
-    "PDF/CSV. Administrador também gerencia usuários, planta/área de " +
+    "e consulta a equipe. Gestor somente consulta/analisa e baixa " +
+    "PDF/CSV. Administrador faz tudo, cadastra usuários/Planta/Área e corrige report/NC final ou alheio com motivo e histórico. Classificação define as permissões; planta/área de " +
     "cada cadastro e pode corrigir o nome completo.</p>";
   if (state.usuariosMsg) inner += '<p class="notice" role="status">' + esc(state.usuariosMsg) + "</p>";
   var lista = "";
@@ -4824,16 +5001,13 @@ function usuariosHtml() {
       botoes += '<button type="button" class="btn btn-sm" data-action="usuario-nome-salvar" data-id="' +
         u.id + '">Salvar nome completo</button>';
       botoes += '<button type="button" class="btn btn-sm" data-action="usuario-vinculo-salvar" data-id="' +
-        u.id + '">Salvar planta/área</button>';
+        u.id + '">Salvar Planta/Área</button>';
       botoes += '<button type="button" class="btn btn-sm" data-action="usuario-redefinir-abrir" data-id="' +
         u.id + '">Redefinir senha</button>';
-      var papelSelect = '<select class="input" id="usuario-papel-' + u.id + '" data-usuario-papel="' + u.id + '"' +
-        (u.id === state.authUser.id ? " disabled" : "") + ">" +
-        ["administrador", "verificador", "gestor"].map(function (papel) {
-          return '<option value="' + papel + '"' +
-            (u.role === papel ? " selected" : "") + ">" +
-            authPapelLabel(papel) + "</option>";
-        }).join("") + "</select>";
+      var papelSelect = classificacaoOptionsHtml(u.role,
+        "usuario-classificacao-" + u.id,
+        'data-usuario-papel="' + u.id + '"' +
+        (u.id === state.authUser.id ? " disabled" : ""));
       var redefinir = state.redefinirId === u.id
         ? '<div style="display:grid;gap:.6rem;margin-top:.7rem">' +
           campoAuth("redefinir-senha", "Nova senha", "password", state.redefinirForm.senha, "new-password") +
@@ -4845,15 +5019,14 @@ function usuariosHtml() {
         usuarioPlantaArea(u);
       return '<article class="card" style="margin-top:.7rem"><strong>' + esc(u.nome) +
         "</strong> (" + esc(u.username) + ") · " + esc(authPapelLabel(u.role)) +
-        " · " + esc(usuarioPlantaArea(u).planta) + " · " +
-        esc(usuarioPlantaArea(u).area) +
+        " · " + esc(usuarioPlantaArea(u).planta_area) +
         (u.ativo ? "" : " · desativado") +
         '<div style="margin-top:.6rem"><label class="label" for="usuario-nome-' +
         u.id + '">Nome completo</label>' +
         '<input class="input" id="usuario-nome-' + u.id +
         '" autocomplete="name" value="' + esc(u.nome) + '" /></div>' +
-        '<div style="margin-top:.6rem"><label class="label" for="usuario-papel-' +
-        u.id + '">Papel</label>' + papelSelect + "</div>" +
+        '<div style="margin-top:.6rem"><label class="label" for="usuario-classificacao-' +
+        u.id + '">Classificação</label>' + papelSelect + "</div>" +
         vinculoSelectsHtml("usuario-" + u.id + "-",
           vinculoU.plant_id, vinculoU.area_id,
           'data-usuario-vinculo-id="' + u.id + '" data-usuario-vinculo') +
@@ -4862,7 +5035,7 @@ function usuariosHtml() {
     }).join("");
   }
   return sectionHtml("§", "Usuários da equipe", "var(--accent)",
-    "Somente o administrador cria, desativa, muda papel, redefine senha e vincula planta/área.",
+    "Somente o administrador cria, desativa, muda classificação, redefine senha e vincula Planta/Área.",
     "", inner + lista) + plantasAreasHtml("usuarios-pa-");
 }
 
@@ -5083,10 +5256,20 @@ function projetoHtml() {
 
 function serverPanelHtml(d) {
   var queued = serverQueue().length;
+  var auditoria = auditoriaHtml(d, "Histórico de versões/edições do report");
+  var motivo = precisaMotivoAdminReport(d)
+    ? '<div style="margin-top:.75rem"><label class="label" for="motivo-correcao">' +
+      "Motivo da correção do administrador (obrigatório)</label>" +
+      '<textarea class="input" id="motivo-correcao" rows="2" ' +
+      'placeholder="Por que este report final/de outra pessoa está sendo corrigido?">' +
+      esc(d.motivoCorrecao || "") + "</textarea>" +
+      '<p class="small-dim" style="margin:.35rem 0 0">A correção fica apontada com quem, quando, campo/seção, antes/depois e motivo, visível para o verificador, na consulta, no PDF e no e-mail. O original não é apagado.</p></div>'
+    : "";
   return '<section class="card"><div class="section-head">' +
     '<span class="section-num" style="color:var(--accent)" aria-hidden="true">§</span>' +
     '<div style="flex:1 1 auto;min-width:0"><h2 class="section-title">Servidor da qualidade</h2>' +
     '<p class="section-hint">' + esc(serverStatusText(d)) + "</p></div></div>" +
+    auditoria + motivo +
     '<div class="row" style="gap:.5rem;flex-wrap:wrap">' +
     '<button type="button" class="btn btn-primary" ' + (state.serverBusy ? "disabled " : "") +
     'data-action="salvar-servidor">' + icon("save", 16) + " " +
@@ -5170,7 +5353,15 @@ function normalizeNc(raw) {
     ocorrencia: ncNivelValido(raw.ocorrencia),
     deteccao: ncNivelValido(raw.deteccao),
     titulo: raw.titulo || "",
+    planta_area: plantaAreaDe(raw).planta_area,
     planta: plantaAreaDe(raw).planta, area: plantaAreaDe(raw).area,
+    owner_user_id: raw.owner_user_id != null ? raw.owner_user_id : null,
+    versao: raw.versao != null ? raw.versao
+      : (raw.version != null ? raw.version : null),
+    auditoria: auditoriaDe(raw),
+    corrigido_por_admin: corrigidoPorAdmin(raw),
+    ultima_correcao_admin: ultimaCorrecaoAdmin(raw),
+    motivo_correcao: raw.motivo_correcao || raw.motivoCorrecao || "",
     plant_id: raw.plant_id != null ? raw.plant_id
       : (raw.planta_id != null ? raw.planta_id : null),
     area_id: raw.area_id != null ? raw.area_id : null,
@@ -5396,6 +5587,7 @@ function abrirNcDeItem(kind, tuboIndex, itemIndex) {
     severidade: "", ocorrencia: "", deteccao: "",
     titulo: entry.item + " não conforme — " + posto +
       " (" + plantaAreaDe(d).area + ")",
+    planta_area: plantaAreaDe(d).planta_area,
     planta: plantaAreaDe(d).planta, area: plantaAreaDe(d).area,
     plant_id: d.plant_id, area_id: d.area_id,
     posto: posto, posto_items: snapshotItens(d),
@@ -5432,12 +5624,14 @@ function ncToServer(nc) {
   var semFotos = clone(salva);
   delete semFotos.fotos;
   return {
+    motivo_correcao: String(salva.motivo_correcao || "").trim(),
     nc: semFotos,
     fotos: salva.fotos.filter(function (f) { return f.dataUrl; })
       .map(function (foto, i) {
         return { name: "foto-" + (i + 1) + ".jpg",
           legenda: foto.legenda || "", associacao: foto.associacao || "",
-          posto: salva.posto, planta: salva.planta, area: salva.area,
+          posto: salva.posto, planta_area: salva.planta_area,
+          planta: salva.planta, area: salva.area,
           dataUrl: foto.dataUrl };
       })
   };
@@ -5468,9 +5662,21 @@ function aplicarRespostaServidorNc(clientId, doServidor) {
     if (doServidor.id != null) local.id = doServidor.id;
     if (doServidor.numero) local.numero = doServidor.numero;
     if (doServidor.verificador) local.verificador = doServidor.verificador;
-    if (doServidor.planta) local.planta = doServidor.planta;
-    if (doServidor.area) local.area = doServidor.area;
+    if (doServidor.planta_area || doServidor.area) {
+      local.planta_area = doServidor.planta_area || doServidor.area;
+      local.planta = local.planta_area; local.area = local.planta_area;
+    }
     if (doServidor.posto) local.posto = doServidor.posto;
+    if (doServidor.owner_user_id != null) {
+      local.owner_user_id = doServidor.owner_user_id;
+    }
+    if (doServidor.versao != null) local.versao = doServidor.versao;
+    if (Array.isArray(doServidor.auditoria)) {
+      local.auditoria = auditoriaDe(doServidor);
+    }
+    local.corrigido_por_admin = corrigidoPorAdmin(doServidor);
+    local.ultima_correcao_admin = ultimaCorrecaoAdmin(doServidor);
+    local.motivo_correcao = "";
     upsertLocalNc(local);
   }
   if (state.nc && state.nc.client_id === clientId) {
@@ -5479,9 +5685,22 @@ function aplicarRespostaServidorNc(clientId, doServidor) {
     if (doServidor.verificador) {
       state.nc.verificador = doServidor.verificador;
     }
-    if (doServidor.planta) state.nc.planta = doServidor.planta;
-    if (doServidor.area) state.nc.area = doServidor.area;
+    if (doServidor.planta_area || doServidor.area) {
+      state.nc.planta_area = doServidor.planta_area || doServidor.area;
+      state.nc.planta = state.nc.planta_area;
+      state.nc.area = state.nc.planta_area;
+    }
     if (doServidor.posto) state.nc.posto = doServidor.posto;
+    if (doServidor.owner_user_id != null) {
+      state.nc.owner_user_id = doServidor.owner_user_id;
+    }
+    if (doServidor.versao != null) state.nc.versao = doServidor.versao;
+    if (Array.isArray(doServidor.auditoria)) {
+      state.nc.auditoria = auditoriaDe(doServidor);
+    }
+    state.nc.corrigido_por_admin = corrigidoPorAdmin(doServidor);
+    state.nc.ultima_correcao_admin = ultimaCorrecaoAdmin(doServidor);
+    state.nc.motivo_correcao = "";
   }
   setNcQueue(ncQueue().filter(function (item) {
     return item.client_id !== clientId;
@@ -5489,6 +5708,15 @@ function aplicarRespostaServidorNc(clientId, doServidor) {
 }
 function salvarNc() {
   if (!state.nc || state.ncBusy) return Promise.resolve(false);
+  if (precisaMotivoAdminNc(state.nc) &&
+      !String(state.nc.motivo_correcao || "").trim()) {
+    state.ncErro = "Informe o motivo da correção do administrador " +
+      "antes de salvar. A correção fica registrada com quem, quando, " +
+      "campo alterado e antes/depois; o original não é apagado.";
+    state.ncMsg = "";
+    render();
+    return Promise.resolve(false);
+  }
   if (String(state.nc.titulo || "").trim() === "") {
     state.ncErro = "Informe o título da não conformidade antes de salvar. " +
       "O preenchimento continua aqui, sem perder nada.";
@@ -5628,6 +5856,7 @@ function ncResumoTexto(ncOriginal) {
     linhas.push("Responsável: " + nc.responsavel.trim());
   }
   linhas.push("Status: " + ncStatusRotulo(nc));
+  if (correcaoAdminTexto(nc)) linhas.push(correcaoAdminTexto(nc));
   return linhas.join("\n");
 }
 function copiarResumoNc(nc) {
@@ -5781,16 +6010,13 @@ function ncHtml() {
       (normalizarPosto(nc.posto, nc) === posto.nome ? " selected" : "") + ">" +
       esc(posto.nome) + "</option>";
   }).join("");
-  html += '<div class="grid2" style="margin-top:.6rem">' +
-    ncCampo("nc-planta", "Planta",
-      '<input class="input" id="nc-planta" readonly aria-readonly="true" value="' +
-      esc(plantaAreaDe(nc).planta || PLANTA_PADRAO) + '" />') +
-    ncCampo("nc-area", "Área",
-      '<input class="input" id="nc-area" readonly aria-readonly="true" value="' +
-      esc(plantaAreaDe(nc).area) + '" />') + "</div>" +
-    '<p class="small-dim" style="margin:.35rem 0 0">Planta/área vêm do report de origem' +
+  html += '<div style="margin-top:.6rem">' +
+    ncCampo("nc-planta-area", "Planta/Área",
+      '<input class="input" id="nc-planta-area" readonly aria-readonly="true" value="' +
+      esc(plantaAreaDe(nc).planta_area) + '" />') + "</div>" +
+    '<p class="small-dim" style="margin:.35rem 0 0">Planta/Área vem do report de origem' +
     (plantaAreaTravada() ? " e do seu cadastro (travado)" : "") +
-    ". Para outra área, monte o report nela e registre a NC a partir dele.</p>";
+    ". Para outra Planta/Área, monte o report nela e registre a NC a partir dele.</p>";
   html += '<div class="grid3" style="margin-top:.6rem">' +
     (postosDaNc.length > 1
       ? ncCampo("nc-posto", "Posto",
@@ -5800,7 +6026,7 @@ function ncHtml() {
           '<input class="input" id="nc-posto" readonly aria-readonly="true" value="' +
           esc(normalizarPosto(nc.posto, nc)) + '" />' +
           (areaEhSakarya(nc.area, nc.planta)
-            ? '<p class="small-dim" style="margin:.35rem 0 0">Sakarya não tem seletor de postos: inspeção de tubos como a Saída de Fábrica.</p>'
+            ? '<p class="small-dim" style="margin:.35rem 0 0">Retrabalho Sakarya não tem seletor de postos: inspeção de tubos como a Saída de Fábrica.</p>'
             : ""))) +
     ncCampo("nc-projeto", "Projeto",
       ncInput("nc-projeto", "projeto", nc.projeto)) +
@@ -5982,6 +6208,16 @@ function ncHtml() {
         '" aria-pressed="' + on + '" data-action="nc-status" ' +
         'data-value="' + par[0] + '">' + par[1] + "</button>";
     }).join("") + "</div>";
+  dispHtml += auditoriaHtml(nc, "Histórico de versões/edições da NC");
+  if (precisaMotivoAdminNc(nc)) {
+    dispHtml += '<div style="margin-top:.75rem">' +
+      ncCampo("nc-motivo-correcao",
+        "Motivo da correção do administrador (obrigatório)",
+        '<textarea class="input" id="nc-motivo-correcao" rows="2" ' +
+        'data-nc-field="motivo_correcao" placeholder="Por que esta NC fechada/de outra pessoa está sendo corrigida?">' +
+        esc(nc.motivo_correcao || "") + "</textarea>") +
+      '<p class="small-dim" style="margin:.35rem 0 0">A correção fica apontada com quem, quando, campo/seção, antes/depois e motivo. O original não é apagado.</p></div>';
+  }
   dispHtml += '<div class="row" style="margin-top:1rem;gap:.5rem;flex-wrap:wrap">' +
     '<button type="button" class="btn btn-primary" ' +
     (state.ncBusy ? "disabled " : "") + 'data-action="nc-salvar">' +
@@ -6043,6 +6279,9 @@ function ncItemListaHtml(nc, origem) {
     (nc.classificacao === "nao_resolvida_nc" ? "tag-danger" : "") + '">' +
     esc(ncClassificacaoRotulo(nc)) + "</span>" +
     '<span class="tag">' + esc(ncStatusRotulo(nc)) + "</span>" +
+    (corrigidoPorAdmin(nc)
+      ? '<span class="tag tag-warn">Corrigido pelo administrador</span>'
+      : "") +
     '<span class="tag">' + esc(plantaAreaCurta(nc)) + "</span>" +
     '<span class="tag">' + esc(normalizarPosto(nc.posto, nc)) +
     (nc.item ? " · " + esc(nc.item) : "") + "</span>" +
@@ -6186,7 +6425,7 @@ function abrirNcServidor(id) {
 }
 function buscarNcsConsulta(params) {
   var filtroNc = params.filter(function (par) {
-    return ["de", "ate", "posto", "planta", "area"].indexOf(par[0]) >= 0;
+    return ["de", "ate", "posto", "planta_area"].indexOf(par[0]) >= 0;
   }).map(function (par) {
     return par[0] + "=" + encodeURIComponent(par[1]);
   });
@@ -6226,11 +6465,8 @@ var SITUACAO_ROTULOS = { liberado: "Liberado", pendente: "Pendente",
   nao_acompanhado: "Não acompanhado", incompleto: "Checklist incompleto" };
 function rotuloAreaItem(x) {
   x = x || {};
-  var area = x.area || x.area_nome || "";
-  var planta = x.planta || x.plant || x.planta_nome || "";
-  if (!area && !planta) return "";
-  return " · " + (area || planta) +
-    (area && planta ? " (" + planta + ")" : "");
+  if (!x.planta_area && !x.area && !x.planta) return "";
+  return " · " + plantaAreaDe(x).planta_area;
 }
 function postoServidor(report) {
   return normalizarPosto(report && (report.posto || report.station),
@@ -6296,12 +6532,15 @@ function consultaIndicadoresHtml(analise) {
     stat(i.tubos || 0, "tubos verificados") +
     stat(String(i.pct_liberados || 0).replace(".", ",") + "%", "liberados") +
     stat(i.pendentes || 0, "tubos pendentes") +
-    (areaEhSakarya(state.consultaArea, state.consultaPlanta) ||
+    (areaEhSakarya(state.consultaPlantaArea) ||
         i.tudo_retrabalhados
       ? stat(i.tudo_retrabalhados || 0, "tubo retrabalhado")
       : stat(i.corte_compressao || 0, "corte de compressão")) +
     stat(i.nao_acompanhados || 0, "não acompanhados") +
-    stat(i.rascunhos || 0, "rascunhos em andamento") + "</div>";
+    stat(i.rascunhos || 0, "rascunhos em andamento") +
+    (i.corrigidos_por_admin
+      ? stat(i.corrigidos_por_admin, "corrigidos pelo administrador")
+      : "") + "</div>";
 }
 /* por_posto defensivo: aceita lista [{posto,total,liberados,
    pct_liberados}] (ou rotulo/reports/tubos) e dict {posto: total|{...}}. */
@@ -6458,7 +6697,7 @@ function consultaCsvHtml() {
   [["de", state.consultaDe], ["ate", state.consultaAte], ["turno", state.consultaTurno],
    ["verificador", state.consultaVerificador], ["status", state.consultaStatus],
    ["projeto", state.consultaProjeto], ["posto", state.consultaPosto],
-   ["planta", state.consultaPlanta], ["area", state.consultaArea]]
+   ["planta_area", state.consultaPlantaArea]]
     .forEach(function (par) { if (par[1]) params.push(par[0] + "=" + encodeURIComponent(par[1])); });
   var extra = params.length ? "&" + params.join("&") : "";
   return '<div class="row" style="gap:.5rem;flex-wrap:wrap;margin-top:.75rem">' +
@@ -6482,10 +6721,8 @@ function consultaFiltrosHtml() {
     }).join("");
   var nomesPostos = [];
   configAreasFlat().forEach(function (area) {
-    if (state.consultaArea && area.nome !== state.consultaArea) return;
-    if (state.consultaPlanta && area.planta !== state.consultaPlanta) {
-      return;
-    }
+    if (state.consultaPlantaArea &&
+        area.nome !== state.consultaPlantaArea) return;
     postosDaArea(area.nome, area.planta, area).forEach(function (cfg) {
       if (nomesPostos.indexOf(cfg.nome) === -1) nomesPostos.push(cfg.nome);
     });
@@ -6506,10 +6743,8 @@ function consultaFiltrosHtml() {
     '<div class="consulta-campo"><label class="label" for="consulta-turno">Turno</label><select class="input" id="consulta-turno">' + turnos + "</select></div>" +
     campo("consulta-verificador", "Verificador", "text", state.consultaVerificador, 'placeholder="Parte do nome"') +
     campo("consulta-projeto", "Projeto", "text", state.consultaProjeto, 'placeholder="Parte do nome"') +
-    '<div class="consulta-campo"><label class="label" for="consulta-planta">Planta</label><select class="input" id="consulta-planta">' +
-    opcoesPlantaHtml(state.consultaPlanta, true) + "</select></div>" +
-    '<div class="consulta-campo"><label class="label" for="consulta-area">Área</label><select class="input" id="consulta-area">' +
-    opcoesAreaHtml(state.consultaPlanta, state.consultaArea, true) +
+    '<div class="consulta-campo"><label class="label" for="consulta-planta-area">Planta/Área</label><select class="input" id="consulta-planta-area">' +
+    opcoesPlantaAreaHtml(state.consultaPlantaArea, true) +
     "</select></div>" +
     '<div class="consulta-campo"><label class="label" for="consulta-posto">Posto</label><select class="input" id="consulta-posto">' + postos + "</select></div>" +
     '<div class="consulta-campo"><label class="label" for="consulta-status">Situação</label><select class="input" id="consulta-status">' + status + "</select></div></div>" +
@@ -6558,6 +6793,9 @@ function consultaListaHtml() {
       " · Turno " + esc(r.shift) +
       (r.start ? " · " + esc(r.start) + "–" + esc(r.end) : "") + "</strong>" +
       (r.status === "rascunho" ? ' <span class="badge badge-warn">RASCUNHO</span>' : "") +
+      (corrigidoPorAdmin(r)
+        ? ' <span class="badge badge-warn">CORRIGIDO PELO ADMINISTRADOR</span>'
+        : "") +
       '<p class="small-dim" style="margin:.25rem 0 0">' + esc(r.verifier) +
       (r.sector ? " · " + esc(r.sector) : "") + "</p>" +
       (projetoLinha({ projeto: r.project, cliente: r.client,
@@ -6567,6 +6805,9 @@ function consultaListaHtml() {
             dimensoesNominais: r.dimensions })) + "</p>" : "") +
       "</div></div>" +
       (r.summary ? '<p style="margin:.6rem 0 0">' + esc(r.summary) + "</p>" : "") +
+      (correcaoAdminTexto(r)
+        ? '<p class="small-dim" style="margin:.45rem 0 0">' +
+          esc(correcaoAdminTexto(r)) + "</p>" : "") +
       '<p class="small-dim" style="margin:.6rem 0 0">' + resumoPosto +
       (r.pendency_total || 0) + " pendência(s) · " + (r.photo_total || 0) +
       " foto(s) de " + esc(posto) + " (máx. " + MAX_FOTOS + ") · UIM: " +
@@ -6601,6 +6842,7 @@ function consultaDetalheHtml(r) {
       ? '<p style="margin:.45rem 0 0;font-weight:600">' +
         esc(projetoLinha({ projeto: r.project, cliente: r.client,
           dimensoesNominais: r.dimensions })) + "</p>" : "");
+  html += auditoriaHtml(r, "Histórico de versões/edições");
   html += secaoLeitura("1 · Resumo", r.summary);
   html += "<h3 style=\"margin:1rem 0 .35rem\">2 · Verificações realizadas — " +
     esc(plantaAreaCurta(r)) + " · " + esc(posto) + "</h3>";
@@ -6721,7 +6963,7 @@ function buscarConsulta() {
   [["de", state.consultaDe], ["ate", state.consultaAte], ["turno", state.consultaTurno],
    ["verificador", state.consultaVerificador], ["status", state.consultaStatus],
    ["projeto", state.consultaProjeto], ["posto", state.consultaPosto],
-   ["planta", state.consultaPlanta], ["area", state.consultaArea]]
+   ["planta_area", state.consultaPlantaArea]]
     .forEach(function (par) { if (par[1]) params.push(par[0] + "=" + encodeURIComponent(par[1])); });
   state.consultaBusy = true; state.consultaErro = "";
   state.consultaNcErro = ""; render();
@@ -6729,8 +6971,8 @@ function buscarConsulta() {
     ["turno", state.consultaTurno],
     ["verificador", state.consultaVerificador],
     ["status", state.consultaStatus], ["projeto", state.consultaProjeto],
-    ["posto", state.consultaPosto], ["planta", state.consultaPlanta],
-    ["area", state.consultaArea]].filter(function (par) { return par[1]; });
+    ["posto", state.consultaPosto],
+    ["planta_area", state.consultaPlantaArea]].filter(function (par) { return par[1]; });
   fetchWithTimeout(serverUrl() + "/analise" + (params.length ? "?" + params.join("&") : ""), {}, 15000)
     .then(function (r) { return r.json().catch(function () { return {}; }).then(function (data) {
       if (!r.ok || !data.ok) throw new Error(data.erro || "O servidor respondeu com erro " + r.status + ".");
@@ -6991,7 +7233,7 @@ function consolidadoAlternar(key, marcado) {
       "(vale também para plantas/áreas diferentes)\n\n" +
       "Este report é de " + formatDate(entrada.data) + ", Turno " +
       (entrada.turno || "?") + " (" + entrada.area + " · " +
-      entrada.planta + " · " + entrada.posto + "). Os já " +
+      plantaAreaDe(entrada).planta_area + " · " + entrada.posto + "). Os já " +
       "selecionados são de " +
       consolidadoGruposTexto(consolidadoGrupos(selecionadas)) + ".\n\n" +
       "Ao confirmar, ele entra na seleção e a prévia mostra o aviso " +
@@ -7182,7 +7424,7 @@ function assuntoPreviaSelecionadas(entradas) {
   var primeiro = ordenadas[0];
   return "Flash Report Consolidado — Verificação e Controle — " +
     (areaEhRev06(primeiro.area) ? ""
-      : primeiro.planta + " · " + primeiro.area + " — ") +
+      : plantaAreaDe(primeiro).planta_area + " — ") +
     formatDate(primeiro.data) + " — Turno " + (primeiro.turno || "?") +
     " (" + (primeiro.inicio || "") + "–" + (primeiro.fim || "") + ")";
 }
@@ -7382,7 +7624,7 @@ function consolidadoOrigemRotulo(entrada) {
 }
 function consolidadoItemHtml(entrada) {
   var selecionado = consolidadoEstaSelecionado(entrada.key);
-  var detalhe = entrada.planta + " · " + entrada.area + " · " +
+  var detalhe = plantaAreaDe(entrada).planta_area + " · " +
     entrada.posto + " · " + formatDate(entrada.data) +
     " · Turno " + (entrada.turno || "?") +
     (entrada.verificador ? " · " + entrada.verificador : "") +
@@ -8043,26 +8285,22 @@ function montarHtml(d) {
   var travado = plantaAreaTravada();
   var postosArea = postosDaArea(paAtual.area, paAtual.planta);
   var verificacoes = "";
-  verificacoes += '<div class="grid2" style="margin-bottom:.75rem">' +
-    '<div><label class="label" for="planta-select">Planta</label>' +
-    '<select class="input" id="planta-select"' +
+  verificacoes += '<div style="margin-bottom:.75rem">' +
+    '<label class="label" for="planta-area-select">Planta/Área</label>' +
+    '<select class="input" id="planta-area-select"' +
     (travado ? ' disabled aria-disabled="true"' : "") + ">" +
-    opcoesPlantaHtml(paAtual.planta, false) + "</select></div>" +
-    '<div><label class="label" for="area-select">Área</label>' +
-    '<select class="input" id="area-select"' +
-    (travado ? ' disabled aria-disabled="true"' : "") + ">" +
-    opcoesAreaHtml(paAtual.planta, paAtual.area, false) +
-    "</select></div></div>" +
+    opcoesPlantaAreaHtml(paAtual.planta_area, false) +
+    "</select></div>" +
     '<p class="small-dim" style="margin:-.4rem 0 .75rem">' +
     (travado
-      ? "Planta/área preenchidas pelo seu cadastro e travadas para verificador."
+      ? "Planta/Área preenchida pelo seu cadastro e travada para verificador."
       : serverUrl()
-        ? "Administrador escolhe planta/área; postos e checklist são os da área escolhida, sem misturar áreas."
-        : "Sem servidor: planta/área/posto escolhidos ficam lembrados neste aparelho. Cadastro local em Sobre, no fim da página.") +
+        ? "Administrador escolhe a Planta/Área; postos e checklist são os dela, sem misturar."
+        : "Sem servidor: Planta/Área/posto escolhidos ficam lembrados neste aparelho. Cadastro local em Sobre, no fim da página.") +
     "</p>";
   if (state.confirmAreaChange) {
     verificacoes += '<div class="warn-box" style="color:var(--text);margin:0 0 .75rem" role="alert">' +
-      '<p style="margin:0;font-weight:600">Confirmar troca de planta/área?</p>' +
+      '<p style="margin:0;font-weight:600">Confirmar troca de Planta/Área?</p>' +
       '<p style="margin:.3rem 0 0;font-size:.92rem">' +
       esc(trocaPlantaAreaTexto(d, state.confirmAreaChange.planta,
         state.confirmAreaChange.area)) + "</p>" +
@@ -8097,8 +8335,8 @@ function montarHtml(d) {
   } else {
     verificacoes += '<p class="error-box" role="alert">Esta área está sem postos configurados. ' +
       (serverUrl()
-        ? "Peça ao administrador para cadastrar os postos em Usuários → Plantas e Áreas."
-        : "Cadastre os postos em Sobre → Plantas e Áreas, no fim da página.") +
+        ? "Peça ao administrador para cadastrar os postos em Usuários → Planta/Área."
+        : "Cadastre os postos em Sobre → Planta/Área, no fim da página.") +
       "</p>";
   }
   if (state.confirmPostoChange) {
@@ -8371,7 +8609,7 @@ function historicoHtml() {
     '<div style="position:relative"><span style="position:absolute;left:.7rem;top:50%;transform:translateY(-50%);color:var(--dim)">' +
     icon("search", 17) + "</span>" +
     '<input class="input" style="padding-left:2.3rem" id="busca-historico" type="search" ' +
-    'placeholder="Planta, área, posto, verificador, projeto, cliente, turno ou data" value="' + esc(state.historyQuery) + '" /></div></div>' +
+    'placeholder="Planta/Área, posto, verificador, projeto, cliente, turno ou data" value="' + esc(state.historyQuery) + '" /></div></div>' +
     '<div><label class="label" for="filtro-posto">Filtrar por posto</label>' +
     '<select class="input" id="filtro-posto"><option value="">Todos os postos</option>' +
     (function () {
@@ -8445,6 +8683,9 @@ function historicoHtml() {
             return acc;
           }, []);
       tags += '<span class="tag">' + pendenciasCount + " pendência(s)</span>";
+      if (corrigidoPorAdmin(report)) {
+        tags += '<span class="tag tag-warn">Corrigido pelo administrador</span>';
+      }
       if (report.fotos.length > 0) {
         tags += '<span class="tag">' + icon("camera", 13) + " " + report.fotos.length +
           " foto(s) de " + esc(posto) + " (máx. " + MAX_FOTOS + ")</span>";
@@ -8527,7 +8768,7 @@ function render() {
       'data-action="aba" data-tab="consulta">' + icon("search", 18) +
       " Consulta e Análise</button></div>" +
       '<p class="small-dim">' + esc(state.authUser.nome) + " · " +
-      "Gestor / consulta: somente visualizar e baixar PDF/CSV.</p>";
+      "Gestor: somente consultas/análises, visualizar e baixar PDF/CSV.</p>";
   } else {
     html += '<div class="tabs" role="tablist" aria-label="Flash report">' +
       '<button type="button" class="tab" role="tab" aria-selected="' + (state.tab === "novo") +
@@ -8542,8 +8783,7 @@ function render() {
     if (state.authUser) {
       html += '<p class="small-dim">' + esc(state.authUser.nome) + " · " +
         esc(authPapelLabel(state.authUser.role)) + " · " +
-        esc(usuarioPlantaArea(state.authUser).planta) + " · " +
-        esc(usuarioPlantaArea(state.authUser).area) +
+        esc(usuarioPlantaArea(state.authUser).planta_area) +
         ' <button type="button" class="link-btn" data-action="auth-sair">Sair</button></p>';
     }
   }
@@ -8668,8 +8908,9 @@ function requestPlantaAreaChange(planta, area) {
     render();
     return;
   }
-  var config = findAreaConfig(planta, area);
-  var destino = { planta: planta, area: area,
+  var valor = plantaAreaDe({ planta: planta, area: area }).planta_area;
+  var config = findAreaConfig("", valor);
+  var destino = { planta_area: valor, planta: valor, area: valor,
     plant_id: config ? config.plant_id : null,
     area_id: config ? config.id : null };
   var preenchido = draftPostoPreenchido(d);
@@ -8682,7 +8923,7 @@ function requestPlantaAreaChange(planta, area) {
     consolidadoResetar();
     state.expanded = new Set(ehExtrusora(d) ? [] : [0]);
     savePrefs();
-    setNotice("Planta/área: " + destino.planta + " · " + destino.area +
+    setNotice("Planta/Área: " + destino.planta_area +
       " · " + normalizarPosto(d.posto, d) +
       ". Postos/checklist desta área carregados, sem misturar com a anterior.");
     autosaveDraft();
@@ -8701,8 +8942,8 @@ function confirmPlantaAreaChange() {
   consolidadoResetar();
   state.expanded = new Set(ehExtrusora(state.draft) ? [] : [0]);
   savePrefs();
-  setNotice("Planta/área trocada para " + destino.planta + " · " +
-    destino.area + " · " + normalizarPosto(state.draft.posto, state.draft) +
+  setNotice("Planta/Área trocada para " + destino.planta_area +
+    " · " + normalizarPosto(state.draft.posto, state.draft) +
     ". Fotos da área anterior removidas; tubos/itens de mesmo nome preservados.");
   autosaveDraft();
 }
@@ -8855,30 +9096,14 @@ function aplicarSelecaoVinculo(destino, campo, valor) {
     destino.area_id = "";
     return;
   }
-  if (campo === "planta") {
-    var planta = null;
-    configPlantas().forEach(function (item) {
-      if (String(item.id) === String(valor) || item.nome === valor) {
-        planta = item;
-      }
-    });
-    var areas = configAreasFlat().filter(function (area) {
-      return planta && area.planta === planta.nome;
-    });
-    var escolhida = areas.filter(function (area) {
-      return area.active;
-    })[0] || areas[0];
-    destino.plant_id = planta ? planta.id : valor;
-    destino.area_id = escolhida ? escolhida.id : "";
-    return;
-  }
-  var area = findAreaConfig("", "", valor, destino.plant_id) ||
+  var area = findAreaConfig("", "", valor) ||
     configAreasFlat().filter(function (item) {
       return String(item.id) === String(valor) || item.nome === valor;
     })[0];
   if (area) {
     destino.plant_id = area.plant_id;
     destino.area_id = area.id;
+    destino.planta_area = area.nome;
   } else {
     destino.area_id = valor;
   }
@@ -9036,12 +9261,18 @@ function sendPayloadToServer(payload) {
   return postToServer(payload).then(function (data) {
     var savedAt = new Date().toISOString();
     markServerSaved(payload.report.client_id, data.id, savedAt,
-      data.verificador || data.verifier || "");
+      data.verificador || data.verifier || "", data);
     return savedAt;
   });
 }
 function handleSave() {
   if (state.serverBusy) return;
+  if (precisaMotivoAdminReport(state.draft) &&
+      !String(state.draft.motivoCorrecao || "").trim()) {
+    setNotice("Informe o motivo da correção do administrador antes de salvar. A correção fica registrada com quem, quando, campo alterado e antes/depois; o original não é apagado.");
+    render();
+    return;
+  }
   var toSave = saveLocal();
   if (!toSave) return;
   if (!serverUrl()) {
@@ -9066,9 +9297,13 @@ function handleSave() {
   });
 }
 function handleSaveServer() {
-  /* Reenvio manual/forçado: no fluxo normal o Salvar já grava no
-     servidor; este botão serve para tentar de novo na hora. */
   if (state.serverBusy) return;
+  if (precisaMotivoAdminReport(state.draft) &&
+      !String(state.draft.motivoCorrecao || "").trim()) {
+    setNotice("Informe o motivo da correção do administrador antes de salvar.");
+    render();
+    return;
+  }
   var toSave = saveLocal();
   if (!toSave) return;
   var payload = reportToServer(toSave, "finalizado");
@@ -9399,8 +9634,8 @@ document.addEventListener("click", function (event) {
       el.getAttribute("data-area"), el.getAttribute("data-id"));
     if (areaAtivo) {
       salvarPlantaArea({ id: areaAtivo.id,
-        plant_id: areaAtivo.plant_id, planta: areaAtivo.planta,
-        area: areaAtivo.nome,
+        plant_id: areaAtivo.plant_id, planta_area: areaAtivo.nome,
+        planta: areaAtivo.nome, area: areaAtivo.nome,
         postosTexto: postosTextoDeArea(areaAtivo),
         active: el.getAttribute("data-value") === "1" });
     }
@@ -9422,13 +9657,15 @@ document.addEventListener("click", function (event) {
     atualizarUsuario(usuarioIdVinculo, {
       plant_id: idNumericoOuNull(draftVinculo.plant_id),
       area_id: idNumericoOuNull(draftVinculo.area_id),
-      planta: areaVinculo ? areaVinculo.planta : "",
+      planta_area_id: idNumericoOuNull(draftVinculo.area_id),
+      planta_area: areaVinculo ? areaVinculo.nome : "",
+      planta: areaVinculo ? areaVinculo.nome : "",
       area: areaVinculo ? areaVinculo.nome : "" });
   } else if (action === "confirmar-troca-area") {
     confirmPlantaAreaChange();
   } else if (action === "cancelar-troca-area") {
     state.confirmAreaChange = null;
-    setNotice("Troca de planta/área cancelada: continua em " +
+    setNotice("Troca de Planta/Área cancelada: continua em " +
       plantaAreaCurta(d) + ", sem perder nada.");
   } else if (action === "tubo-manter-duplicado") {
     var tuboDuplicado = d.tubos[index];
@@ -10126,6 +10363,11 @@ document.addEventListener("input", function (event) {
       ? !!el.checked : el.value;
     return;
   }
+  if (el.id === "motivo-correcao") {
+    d.motivoCorrecao = el.value;
+    autosaveDraft();
+    return;
+  }
   if (el.id === "server-url") { state.serverUrlDraft = el.value; return; }
   if (el.id === "consulta-de") { state.consultaDe = el.value; return; }
   if (el.id === "consulta-ate") { state.consultaAte = el.value; return; }
@@ -10234,7 +10476,24 @@ document.addEventListener("input", function (event) {
 document.addEventListener("change", function (event) {
   var el = event.target;
   var d = state.draft;
-  if (el.id === "usuario-papel") { state.usuarioForm.papel = el.value; return; }
+  if (el.id === "auth-classificacao") {
+    state.authForm.classificacao = el.value;
+    if (el.value === "administrador") {
+      state.authForm.confirmarSemAdmin = false;
+    }
+    render();
+    return;
+  }
+  if (el.id === "auth-confirmar-sem-admin") {
+    state.authForm.confirmarSemAdmin = !!el.checked;
+    return;
+  }
+  if (el.id === "usuario-classificacao") {
+    state.usuarioForm.classificacao = el.value;
+    state.usuarioForm.papel = el.value;
+    render();
+    return;
+  }
   if (el.hasAttribute && el.hasAttribute("data-pa-field")) {
     var campoPaChange = el.getAttribute("data-pa-field");
     state.plantasAreasForm[campoPaChange] = campoPaChange === "active"
@@ -10261,43 +10520,17 @@ document.addEventListener("change", function (event) {
     render();
     return;
   }
-  if (el.id === "planta-select") {
-    var primeiraArea = configAreasFlat().filter(function (area) {
-      return area.planta === el.value && area.active;
-    })[0] || configAreasFlat().filter(function (area) {
-      return area.planta === el.value;
-    })[0];
-    if (primeiraArea) {
-      requestPlantaAreaChange(el.value, primeiraArea.nome);
-    } else {
-      render();
-    }
+  if (el.id === "planta-area-select") {
+    requestPlantaAreaChange("", el.value);
     return;
   }
-  if (el.id === "area-select") {
-    requestPlantaAreaChange(plantaAreaDe(d).planta, el.value);
-    return;
-  }
-  if (el.id === "consulta-planta") {
-    state.consultaPlanta = el.value;
-    if (state.consultaArea && !configAreasFlat().some(function (area) {
-      return area.nome === state.consultaArea &&
-        (!el.value || area.planta === el.value);
-    })) {
-      state.consultaArea = "";
-      state.consultaPosto = "";
-    }
-    render();
-    return;
-  }
-  if (el.id === "consulta-area") {
-    state.consultaArea = el.value;
+  if (el.id === "consulta-planta-area") {
+    state.consultaPlantaArea = el.value;
     var areaConsulta = configAreasFlat().filter(function (area) {
       return area.nome === el.value;
     })[0];
-    if (areaConsulta) state.consultaPlanta = areaConsulta.planta;
     if (state.consultaPosto && areaConsulta &&
-        !postosDaArea(areaConsulta.nome, areaConsulta.planta,
+        !postosDaArea(areaConsulta.nome, areaConsulta.nome,
           areaConsulta).some(function (cfg) {
           return cfg.nome === state.consultaPosto;
         })) {
@@ -10308,7 +10541,7 @@ document.addEventListener("change", function (event) {
   }
   if (el.hasAttribute && el.hasAttribute("data-usuario-papel")) {
     atualizarUsuario(Number(el.getAttribute("data-usuario-papel")),
-      { papel: el.value });
+      { classificacao: el.value, papel: el.value });
     return;
   }
   if (el.hasAttribute && el.hasAttribute("data-nc-tubo-incluir")) {
