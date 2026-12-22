@@ -227,6 +227,7 @@
       .situacoes-2 { grid-template-columns: repeat(2, minmax(0,1fr)); }
       .item-head { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; margin-bottom: .4rem; }
       .item-head .item-name { margin: 0; flex: 1 1 12rem; }
+      .item-unit { color: var(--dim); font-weight: 500; font-size: .88em; white-space: nowrap; }
       .item-value { width: 9rem; max-width: 45vw; padding: .4rem .6rem; font-size: .92rem; }
       .orvalho-note { margin: .35rem 0 0; font-size: .85rem; color: var(--dim); }
       .orvalho-note .link-btn { padding: 0 .15rem; }
@@ -384,6 +385,71 @@ var POSTOS = [
 ];
 var POSTO_PADRAO = "Saída de Fábrica";
 var POSTO_EXTRUSORA = "Extrusora";
+/* Unidade de exibição de cada item/parâmetro oficial (sem faixa de
+   aceitação). Item qualitativo/visual fica sem unidade e o valor
+   continua texto livre; item customizado desconhecido idem. */
+var ITEM_UNIDADES = {
+  "Luminosidade": "lux", "Visual da Superfície": "",
+  "Ensaio de Cloreto": "mg/m²", "Ensaio Quebra D'água": "",
+  "Temperatura Ambiente": "°C", "Determinação da URA": "%",
+  "Ponto de Orvalho": "°C", "Temperatura da Superfície": "°C",
+  "Temperatura de Secagem do Tubo": "°C",
+  "Espessura do Local Esmerilhado": "mm",
+  "Condutividade da Granalha Jato I": "µS/cm",
+  "Condutividade da Granalha Jato II": "µS/cm",
+  "Contaminação da Granalha": "%", "Visual do Jateamento": "",
+  "Grau de Limpeza do Jateamento": "",
+  "Contaminação da Superfície": "mg/m²",
+  "Altura da Solda Externa": "mm", "Rugosidade": "µm",
+  "Visual do Revestimento": "",
+  "Espessura do Adesivo Híbrido": "µm",
+  "Sobreposição do Adesivo": "mm", "Espessura do Primer": "µm",
+  "Espessura Total do Revestimento": "µm",
+  "Visual do Rough Coat": "", "Rugosidade do Rough Coat": "µm",
+  "Temperatura Após Resfriamento": "°C",
+  "Ensaio de Holiday": "kV", "Magnetismo Residual": "mT",
+  "Visual do Cutback": "", "FBE Tail": "mm",
+  "FBE Tail + Aço Escovado": "mm", "Ângulo do Chanfro": "°",
+  "Ângulo do Bisel": "°", "Limpeza Interna": "",
+  "Chapelona Interna": "", "End Seal Tape": "mm",
+  "Marcação Externa": "", "Tipagem": "", "Etiquetas": "",
+  "Aderência a Temperatura Ambiente": "N/mm",
+  "Aderência a Temperatura Elevada": "N/mm", "Impacto": "J",
+  "V-Cut": "mm", "X-Cut": "mm",
+  "Velocidade de Avanço do Tubo": "m/min",
+  "Visual da Aplicação": "",
+  "Tensão do Forno de Indução I": "V",
+  "Tensão do Forno de Indução II": "V",
+  "Temperatura do Primer": "°C", "Temperatura do Adesivo": "°C",
+  "Temperatura do PE/PP": "°C", "Qtd de Pistolas do Primer": "un",
+  "Intercoat Time": "s"
+};
+function unidadeDoItem(item) {
+  return ITEM_UNIDADES[String(item || "").trim()] || "";
+}
+function formatarValorItem(item, valor) {
+  var texto = String(valor == null ? "" : valor).trim();
+  var unidade = unidadeDoItem(item);
+  if (!texto || !unidade) return texto;
+  if (!/^[-+]?\d+(?:[.,]\d+)?$/.test(texto)) return texto;
+  return (unidade === "%" || unidade === "°")
+    ? texto + unidade : texto + " " + unidade;
+}
+function itemComUnidade(item) {
+  var unidade = unidadeDoItem(item);
+  return item + (unidade ? " (" + unidade + ")" : "");
+}
+function horarioVerificacaoTexto(d) {
+  d = d || {};
+  var inicio = String(d.verificationStartTime ||
+    d.verification_start || "").trim();
+  var fim = String(d.verificationEndTime ||
+    d.verification_end || "").trim();
+  if (inicio && fim) return "Horário da verificação: " + inicio + "–" + fim;
+  if (inicio) return "Início da verificação: " + inicio;
+  if (fim) return "Fim da verificação: " + fim;
+  return "";
+}
 /* Planta/Área é um campo só (planta é a área): valores de fábrica
    "Revestimento Externo (Rev. 06)" (8 postos) e "Retrabalho
    Sakarya" (posto único Inspeção, checklist da Saída). Cadastro
@@ -1266,6 +1332,8 @@ function blankDraft(prefs) {
     shiftLetter: prefs.shiftLetter || "",
     startTime: prefs.startTime || "",
     endTime: prefs.endTime || "",
+    verificationStartTime: prefs.verificationStartTime || "",
+    verificationEndTime: prefs.verificationEndTime || "",
     recipients: DEFAULT_RECIPIENTS,
     senderName: prefs.senderName || "",
     senderRole: prefs.senderRole || "Verificação e Controle",
@@ -1309,6 +1377,7 @@ function exampleDraft() {
   var d = blankDraft({ planta: PLANTA_PADRAO, area: AREA_PADRAO,
     posto: POSTO_PADRAO });
   d.shiftLetter = "B"; d.startTime = "19:00"; d.endTime = "07:00";
+  d.verificationStartTime = "19:20"; d.verificationEndTime = "23:40";
   d.senderName = "Verificador (exemplo fictício)";
   d.projeto = "Projeto Exemplo (fictício)";
   d.cliente = "Cliente Exemplo";
@@ -1341,9 +1410,13 @@ function normalizeDraft(raw) {
   if (!raw || typeof raw !== "object") return d;
   d.id = raw.id != null ? raw.id : null;
   d.reportDate = raw.reportDate || todayISO();
-  d.shiftLetter = raw.shiftLetter || "";
-  d.startTime = raw.startTime || "";
-  d.endTime = raw.endTime || "";
+  d.shiftLetter = raw.shiftLetter || raw.shift || "";
+  d.startTime = raw.startTime || raw.start || "";
+  d.endTime = raw.endTime || raw.end || "";
+  d.verificationStartTime = raw.verificationStartTime ||
+    raw.verification_start || raw.inicio_verificacao || "";
+  d.verificationEndTime = raw.verificationEndTime ||
+    raw.verification_end || raw.fim_verificacao || "";
   d.recipients = DEFAULT_RECIPIENTS;
   d.senderName = raw.senderName || "";
   d.senderRole = raw.senderRole || "Verificação e Controle";
@@ -1955,7 +2028,7 @@ function verificacoesEmailLines(d) {
         var situacao = STATUS_ROTULOS[entry.status] || "sem marcação";
         var detalhe = semPonto(entryDetail(entry));
         verificacoesLines.push("- " + entry.item + ": " +
-          (String(entry.value || "").trim() || "[sem valor]") +
+          (formatarValorItem(entry.item, entry.value) || "[sem valor]") +
           " — " + situacao + (detalhe ? " (" + detalhe + ")" : "") + ".");
       });
     }
@@ -1979,7 +2052,7 @@ function verificacoesEmailLines(d) {
           var disposicao = semPonto(item.disposicao) ||
             (status === "nao_conforme" ? "[preencher disposição]" : "[preencher motivo da pendência]");
           var observacao = semPonto(item.observacao);
-          var valor = String(item.value || "").trim();
+          var valor = formatarValorItem(item.item, item.value);
           out.push("- " + numeroTubo(tubo) + ", " + itemRotulo(posto, item.item) +
             (valor ? " (valor: " + valor + ")" : "") + " — " + disposicao + "." +
             (observacao ? " Obs.: " + observacao + "." : ""));
@@ -2039,7 +2112,7 @@ function verificacoesEmailLines(d) {
       if (tubo.corteCompressao || tubo.pendenciaGeral || tubo.naoAcompanhado || tubo.tudoRetrabalhado) return;
       var valores = tubo.itens.filter(function (i) {
         return String(i.value || "").trim() !== "";
-      }).map(function (i) { return i.item + " = " + String(i.value).trim(); });
+      }).map(function (i) { return i.item + " = " + formatarValorItem(i.item, i.value); });
       if (valores.length) {
         valoresLines.push("- " + numeroTubo(tubo) + ": " + valores.join("; ") + ".");
       }
@@ -2095,6 +2168,9 @@ function buildEmailBody(d) {
   ];
   sections.push([plantaAreaLinha(d) + "."]);
   sections.push(["Posto: " + posto + "."]);
+  if (horarioVerificacaoTexto(d)) {
+    sections.push([horarioVerificacaoTexto(d) + "."]);
+  }
   if (projetoLinha(d)) sections.push([projetoLinha(d)]);
   sections.push(
     ["Resumo"].concat(bulletLines(d.resumo, "[preencher o essencial do turno]")),
@@ -2231,6 +2307,9 @@ function buildConsolidadoLocal(reports, opcoes) {
     var posto = normalizarPosto(d.posto, d);
     var secoes = [];
     secoes.push(plantaAreaLinha(d) + ".");
+    if (horarioVerificacaoTexto(d)) {
+      secoes.push(horarioVerificacaoTexto(d) + ".");
+    }
     if (!projetoUnico && projetoLinha(d)) secoes.push(projetoLinha(d));
     secoes.push(["Resumo"].concat(
       bulletLines(d.resumo, "[preencher o essencial do turno]")).join("\n"));
@@ -2403,7 +2482,7 @@ function generateDescricaoLocal(d) {
         parametrosResumoTexto(parametros) + ".");
       var detalhesParam = parametros.filter(entryPreenchida).map(function (entry) {
         var texto = entry.item + " " +
-          (String(entry.value || "").trim() || "sem valor") + " (" +
+          (formatarValorItem(entry.item, entry.value) || "sem valor") + " (" +
           (STATUS_ROTULOS[entry.status] || "sem marcação").toLowerCase() + ")";
         var detalhe = entryDetail(entry);
         return detalhe ? texto + " — " + detalhe : texto;
@@ -2430,11 +2509,11 @@ function generateDescricaoLocal(d) {
       tubo.itens.forEach(function (item) {
         if (item.status === "nao_conforme") {
           detalhes.push("tubo " + (tubo.numero.trim() || "[sem número]") + ", " + item.item +
-            (String(item.value || "").trim() ? " (valor: " + String(item.value).trim() + ")" : "") +
+            (String(item.value || "").trim() ? " (valor: " + formatarValorItem(item.item, item.value) + ")" : "") +
             " não conforme" + (item.disposicao.trim() ? " (" + item.disposicao.trim().replace(/\.$/, "") + ")" : ""));
         } else if (item.status === "pendente") {
           detalhes.push("tubo " + (tubo.numero.trim() || "[sem número]") + ", " + item.item +
-            (String(item.value || "").trim() ? " (valor: " + String(item.value).trim() + ")" : "") +
+            (String(item.value || "").trim() ? " (valor: " + formatarValorItem(item.item, item.value) + ")" : "") +
             " pendente" + (item.disposicao.trim() ? " (" + item.disposicao.trim().replace(/\.$/, "") + ")" : ""));
         }
       });
@@ -2820,7 +2899,7 @@ function statusIcon(pdf, cx, cy, status) {
 }
 function matrixLegend(pdf, items, hasCorte, hasPendente, hasNaoAcompanhado, hasNaoAplicavel) {
   var padX = 12;
-  var legendText = items.map(function (item) { return itemShort(item) + " = " + item; }).join("  ·  ");
+  var legendText = items.map(function (item) { return itemShort(item) + " = " + itemComUnidade(item); }).join("  ·  ");
   var legendLines = wrapText(legendText, CONTENT_W - padX * 2, 8.5);
   var height = 12 + 16 + 6 + legendLines.length * 11.5 + 10 +
     (hasCorte ? 13 : 0) + (hasPendente ? 13 : 0) + (hasNaoAcompanhado ? 13 : 0);
@@ -3003,14 +3082,14 @@ function checklistDetail(pdf, tubos) {
         buckets.valores.push({
           row: [numero, item.item,
             item.status === "nao_aplicavel" ? "Não Aplicável" : "Conforme",
-            valor ? "Valor: " + valor : "Fora da conta de liberado."],
+            valor ? "Valor: " + formatarValorItem(item.item, valor) : "Fora da conta de liberado."],
           status: item.status
         });
         return;
       }
       if (item.status !== "nao_conforme" && item.status !== "pendente") return;
       var parts = [];
-      if (valor) parts.push("Valor: " + valor);
+      if (valor) parts.push("Valor: " + formatarValorItem(item.item, valor));
       if (item.status === "nao_conforme") {
         parts.push("Disposição: " + (item.disposicao.trim() || "[preencher disposição]"));
       } else {
@@ -3073,7 +3152,7 @@ function flashReportPdfFilename(report) {
   var postoSlug = areaSlug + normalizarPosto(report.posto, report).toLowerCase()
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  return "flash-report-" + postoSlug + "-" + report.reportDate +
+  return "dpv-report-" + postoSlug + "-" + report.reportDate +
     "-turno-" + (letter || "A") + ".pdf";
 }
 
@@ -3115,10 +3194,10 @@ function buildFlashReportPdf(report, isExample, photos) {
   var shift = "Turno " + (report.shiftLetter.trim() || "?") + " · " + report.startTime + "–" + report.endTime;
   pdf.paletteLine(pdf.y, 3);
   pdf.y -= 30;
-  pdf.text(MARGIN, pdf.y, "FLASH REPORT", 25, "F2", BLUE_295);
+  pdf.text(MARGIN, pdf.y, "DPV", 25, "F2", BLUE_295);
   pdf.textRight(RIGHT, pdf.y, shift, 11.5, "F2", GREEN_340);
   pdf.y -= 21;
-  pdf.text(MARGIN, pdf.y, "Verificação e Controle", 12.5, "F2", TEAL_315);
+  pdf.text(MARGIN, pdf.y, "Digitalização do Processo de Verificação · Report de verificação", 11.5, "F2", TEAL_315);
   pdf.textRight(RIGHT, pdf.y, date, 11, "F1", GRAY_CG10);
   pdf.y -= 13;
   pdf.hLine(MARGIN, pdf.y, CONTENT_W, LINE_C, 0.8);
@@ -3133,10 +3212,13 @@ function buildFlashReportPdf(report, isExample, photos) {
   var meta = [
     ["Planta/Área:", plantaAreaDe(report).planta_area],
     ["Posto:", posto],
-    ["Para:", report.recipients],
-    ["De:", [report.senderName.trim(), report.senderRole.trim()].filter(Boolean).join(" — ") || "[seu nome]"],
-    ["Assunto:", buildSubject(report)]
+    ["Verificador:", report.senderName.trim() || "[seu nome]"],
+    ["Setor:", report.senderRole.trim() || "Verificação e Controle"]
   ];
+  if (horarioVerificacaoTexto(report)) {
+    meta.push(["Horário da verificação:",
+      horarioVerificacaoTexto(report).split(": ").slice(1).join(": ")]);
+  }
   [["Projeto:", report.projeto], ["Cliente:", report.cliente],
    ["Dimensões Nominais:", report.dimensoesNominais]].forEach(function (pair) {
     if (String(pair[1] || "").trim()) meta.push([pair[0], String(pair[1]).trim()]);
@@ -3211,7 +3293,8 @@ function buildFlashReportPdf(report, isExample, photos) {
         { title: "Situação", width: 92 },
         { title: "Detalhe", width: CONTENT_W - 170 - 90 - 92 }
       ], parametros.map(function (entry) {
-        return [entry.item, String(entry.value || "").trim() || "—",
+        return [itemComUnidade(entry.item),
+          formatarValorItem(entry.item, entry.value) || "—",
           STATUS_ROTULOS[entry.status] || "Sem marcação",
           entryDetail(entry) || "—"];
       }), TEAL_315, function (row, col) {
@@ -3375,15 +3458,15 @@ function buildFlashReportPdf(report, isExample, photos) {
     frame.pages = [ops];
     if (index > 0) {
       frame.paletteLine(PAGE_H - 46, 3);
-      frame.text(MARGIN, PAGE_H - 64, "FLASH REPORT — Verificação e Controle", 9, "F2", BLUE_295);
+      frame.text(MARGIN, PAGE_H - 64, "DPV — Report de verificação — Verificação e Controle", 9, "F2", BLUE_295);
       frame.textRight(RIGHT, PAGE_H - 64, date + " · " + shift, 9, "F1", GRAY_CG10);
     }
     frame.paletteLine(54, 2);
-    frame.text(MARGIN, 41, "Flash Report — Verificação e Controle — " + date + " — " + shift, 8.5, "F1", GRAY_CG10);
+    frame.text(MARGIN, 41, "DPV — Verificação e Controle — " + date + " — " + shift, 8.5, "F1", GRAY_CG10);
     frame.textRight(RIGHT, 41, "Página " + (index + 1) + " de " + totalPages, 8.5, "F1", GRAY_CG10);
     frame.textRight(RIGHT, 29, "Gerado pelo DPV — Digitalização do Processo de Verificação · Gustavo Thomazzo", 7.5, "F1", GRAY_CG10);
   });
-  return assemblePdf(pdf.pages, "Flash Report — " + posto + " — " + plantaAreaCurta(report) + " — " + date + " — " + shift, photos);
+  return assemblePdf(pdf.pages, "DPV — Report de verificação — " + posto + " — " + plantaAreaCurta(report) + " — " + date + " — " + shift, photos);
 }
 function bytesToBinaryString(bytes) {
   var parts = [];
@@ -3486,7 +3569,7 @@ function buildNcPdf(ncOriginal, photos) {
   pdf.text(MARGIN, pdf.y, "NÃO CONFORMIDADE", 25, "F2", BLUE_295);
   pdf.textRight(RIGHT, pdf.y, nc.numero, 13, "F2", WARM_RED);
   pdf.y -= 21;
-  pdf.text(MARGIN, pdf.y, "Verificação e Controle", 12.5, "F2", TEAL_315);
+  pdf.text(MARGIN, pdf.y, "DPV — Digitalização do Processo de Verificação", 11.5, "F2", TEAL_315);
   pdf.textRight(RIGHT, pdf.y, date + " · " + shift, 11, "F1", GRAY_CG10);
   pdf.y -= 13;
   pdf.hLine(MARGIN, pdf.y, CONTENT_W, LINE_C, 0.8);
@@ -3506,7 +3589,7 @@ function buildNcPdf(ncOriginal, photos) {
   }
   meta.push(["Item:", nc.item +
     (String(nc.valor_medido || "").trim()
-      ? " · Valor medido: " + String(nc.valor_medido).trim() : "")]);
+      ? " · Valor medido: " + formatarValorItem(nc.item, nc.valor_medido) : "")]);
   var niveis = NC_DIMENSOES.filter(function (dim) {
     return nc[dim.chave];
   }).map(function (dim) { return dim.rotulo + ": " + nc[dim.chave]; });
@@ -4217,6 +4300,8 @@ function reportToServer(d, status) {
     report: {
       reportDate: d.reportDate, senderName: nomeVerificador,
       shiftLetter: d.shiftLetter, startTime: d.startTime, endTime: d.endTime,
+      verificationStartTime: d.verificationStartTime || "",
+      verificationEndTime: d.verificationEndTime || "",
       senderRole: d.senderRole, projeto: d.projeto || "",
       cliente: d.cliente || "", dimensoesNominais: d.dimensoesNominais || "",
       /* Um report por planta/área/posto/turno, com snapshot do
@@ -5629,7 +5714,7 @@ function abrirNcDeItem(kind, tuboIndex, itemIndex) {
     ", no posto " + posto +
     ", foi identificado o item " + entry.item + " não conforme" +
     (String(entry.value || "").trim()
-      ? " (valor medido: " + String(entry.value).trim() + ")" : "") +
+      ? " (valor medido: " + formatarValorItem(entry.item, entry.value) + ")" : "") +
     (numeros.length
       ? (numeros.length === 1 ? " no tubo " : " nos tubos ") +
         numeros.join(", ")
@@ -5891,7 +5976,7 @@ function ncResumoTexto(ncOriginal) {
       (nc.verificador ? " · Verificador: " + nc.verificador : ""),
     "Item: " + nc.item +
       (String(nc.valor_medido || "").trim()
-        ? " · Valor medido: " + String(nc.valor_medido).trim() : "")
+        ? " · Valor medido: " + formatarValorItem(nc.item, nc.valor_medido) : "")
   ];
   var niveis = NC_DIMENSOES.filter(function (dim) {
     return nc[dim.chave];
@@ -6131,7 +6216,9 @@ function ncHtml() {
   html += '<div class="grid2" style="margin-top:.6rem">' +
     ncCampo("nc-item", "Item não conforme",
       ncInput("nc-item", "item", nc.item)) +
-    ncCampo("nc-valor-medido", "Valor medido (opcional)",
+    ncCampo("nc-valor-medido",
+      "Valor medido" + (unidadeDoItem(nc.item)
+        ? " (" + unidadeDoItem(nc.item) + ")" : " (opcional)"),
       ncInput("nc-valor-medido", "valor_medido", nc.valor_medido)) +
     "</div>";
   /* Severidade / ocorrência / detecção, sem pontuação inventada. */
@@ -6859,7 +6946,9 @@ function consultaListaHtml() {
       "<div style=\"min-width:0\"><strong>" + esc(formatDate(r.date)) +
       " · " + esc(plantaAreaCurta(r)) + " · " + esc(posto) +
       " · Turno " + esc(r.shift) +
-      (r.start ? " · " + esc(r.start) + "–" + esc(r.end) : "") + "</strong>" +
+      (r.start ? " · " + esc(r.start) + "–" + esc(r.end) : "") +
+      (horarioVerificacaoTexto(r)
+        ? " · " + esc(horarioVerificacaoTexto(r)) : "") + "</strong>" +
       (r.status === "rascunho" ? ' <span class="badge badge-warn">RASCUNHO</span>' : "") +
       (corrigidoPorAdmin(r)
         ? ' <span class="badge badge-warn">CORRIGIDO PELO ADMINISTRADOR</span>'
@@ -6900,7 +6989,9 @@ function consultaDetalheHtml(r) {
   html += "<h2 style=\"margin:0\">" + esc(formatDate(r.date)) +
     " · " + esc(plantaAreaCurta(r)) + " · " + esc(posto) +
     " · Turno " + esc(r.shift) +
-    (r.start ? " · " + esc(r.start) + "–" + esc(r.end) : "") + "</h2>" +
+    (r.start ? " · " + esc(r.start) + "–" + esc(r.end) : "") +
+    (horarioVerificacaoTexto(r)
+      ? " · " + esc(horarioVerificacaoTexto(r)) : "") + "</h2>" +
     '<p class="small-dim" style="margin:.3rem 0 0">' + esc(r.verifier) +
     (r.sector ? " · " + esc(r.sector) : "") +
     (r.status === "rascunho" ? ' · <span class="badge badge-warn">RASCUNHO</span>' : " · Finalizado") +
@@ -6922,7 +7013,7 @@ function consultaDetalheHtml(r) {
         '<ul style="margin:0;padding-left:1.1rem">' +
         parametros.map(function (entry) {
           return "<li>" + esc(entry.item) + ": <strong>" +
-            esc(String(entry.value || "").trim() || "sem valor") + "</strong> — " +
+            esc(formatarValorItem(entry.item, entry.value) || "sem valor") + "</strong> — " +
             esc(STATUS_ROTULOS[entry.status] || "Sem marcação") +
             (entryDetail(entry) ? " — " + esc(entryDetail(entry)) : "") + "</li>";
         }).join("") + "</ul>"
@@ -6965,7 +7056,7 @@ function consultaDetalheHtml(r) {
           : (entry.valor != null ? String(entry.valor) : "");
         var detalhe = entry.detail || entryDetail(normalizeEntry(entry, item));
         return "<li>" + esc(itemRotulo(posto, item)) + ": <strong>" + rotulo + "</strong>" +
-          (valor.trim() ? " (valor: " + esc(valor.trim()) + ")" : "") +
+          (valor.trim() ? " (valor: " + esc(formatarValorItem(item, valor)) + ")" : "") +
           (detalhe ? " — " + esc(detalhe) : "") + "</li>";
       }).join("");
       var extra = "";
@@ -7411,6 +7502,8 @@ function reportServidorParaDraft(r) {
     id: r.id, reportDate: r.date || r.data || "",
     shiftLetter: r.shift || r.turno || "",
     startTime: r.start || "", endTime: r.end || "",
+    verificationStartTime: r.verification_start || "",
+    verificationEndTime: r.verification_end || "",
     senderName: r.verifier || r.verificador || "",
     senderRole: r.sector || "Verificação e Controle",
     projeto: r.project || "", cliente: r.client || "",
@@ -7986,16 +8079,16 @@ function entryHtml(d, entry, kind, tuboIndex, itemIndex, contexto) {
       '" data-action="' + statusAction + '" data-status="' + status + '"' +
       dataAttrs + ">" + icon(icone, 14) + " " + rotulo + "</button>";
   }
-  var placeholderValor = "Valor (opcional)";
-  if (postoTemOrvalho(posto, d) && entry.item === ITEM_TEMP_AMBIENTE) {
-    placeholderValor = "°C (opcional)";
-  } else if (postoTemOrvalho(posto, d) && entry.item === ITEM_URA) {
-    placeholderValor = "% (opcional)";
-  } else if (postoTemOrvalho(posto, d) && entry.item === ITEM_ORVALHO) {
-    placeholderValor = "Calculado ou valor";
+  var unidadeItem = unidadeDoItem(entry.item);
+  var placeholderValor = unidadeItem
+    ? "Valor (" + unidadeItem + ")" : "Valor (opcional)";
+  if (postoTemOrvalho(posto, d) && entry.item === ITEM_ORVALHO) {
+    placeholderValor = "Calculado ou valor (°C)";
   }
   var li = '<li><div class="item-head"><p class="item-name">' +
-    esc(entry.item) + "</p>" +
+    esc(entry.item) +
+    (unidadeItem ? ' <span class="item-unit">(' + esc(unidadeItem) +
+      ")</span>" : "") + "</p>" +
     '<label class="sr-only" for="' + idBase + '-valor">Valor de ' +
     esc(entry.item) + " (opcional)</label>" +
     '<input class="input item-value" id="' + idBase + '-valor" ' + fieldAttr +
@@ -8316,10 +8409,16 @@ function montarHtml(d) {
       '<div class="grid3">' +
       '<div><label class="label" for="letra">Letra do turno</label>' +
       '<input class="input" id="letra" data-bind="shiftLetter" placeholder="Ex.: A" value="' + esc(d.shiftLetter) + '" /></div>' +
-      '<div><label class="label" for="inicio">Início</label>' +
+      '<div><label class="label" for="inicio">Início do turno</label>' +
       '<input class="input" id="inicio" type="time" data-bind="startTime" value="' + esc(d.startTime) + '" /></div>' +
-      '<div><label class="label" for="fim">Fim</label>' +
+      '<div><label class="label" for="fim">Fim do turno</label>' +
       '<input class="input" id="fim" type="time" data-bind="endTime" value="' + esc(d.endTime) + '" /></div></div>' +
+      '<div class="grid2" style="margin-top:.75rem">' +
+      '<div><label class="label" for="verificacao-inicio">Início da verificação</label>' +
+      '<input class="input" id="verificacao-inicio" type="time" data-bind="verificationStartTime" value="' + esc(d.verificationStartTime || "") + '" /></div>' +
+      '<div><label class="label" for="verificacao-fim">Fim da verificação</label>' +
+      '<input class="input" id="verificacao-fim" type="time" data-bind="verificationEndTime" value="' + esc(d.verificationEndTime || "") + '" /></div></div>' +
+      '<p class="small-dim" style="margin:.4rem 0 0">Horário em que a verificação foi realizada, separado do horário do turno. Entra no PDF e no e-mail quando preenchido.</p>' +
       '<div style="margin-top:.75rem"><span class="label">Destinatários</span>' +
       '<p style="margin:0;font-weight:500">' + esc(DEFAULT_RECIPIENTS.replace(/; /g, " · ")) + "</p></div>" +
       '<div class="grid2" style="margin-top:.75rem">' +
@@ -8629,6 +8728,8 @@ function headerSummary(d) {
     : "Informe nome, turno e horário em Editar";
   return esc(plantaAreaCurta(d)) + " · " +
     esc(normalizarPosto(d.posto, d)) + " · " + base +
+    (horarioVerificacaoTexto(d)
+      ? " · " + esc(horarioVerificacaoTexto(d)) : "") +
     (d.senderName.trim() ? " · " + esc(d.senderName.trim()) : "") +
     (d.projeto && d.projeto.trim() ? " · " + esc(d.projeto.trim()) : "");
 }
@@ -8740,12 +8841,12 @@ function historicoHtml() {
       var valoresHist = ehExtrusora(report)
         ? report.parametros.filter(function (e) {
             return String(e.value || "").trim() !== "";
-          }).map(function (e) { return e.item + " = " + String(e.value).trim(); })
+          }).map(function (e) { return e.item + " = " + formatarValorItem(e.item, e.value); })
         : report.tubos.reduce(function (acc, tubo) {
             tubo.itens.forEach(function (i) {
               if (String(i.value || "").trim() !== "") {
                 acc.push((tubo.numero.trim() || "[sem número]") + " " +
-                  i.item + " = " + String(i.value).trim());
+                  i.item + " = " + formatarValorItem(i.item, i.value));
               }
             });
             return acc;
