@@ -254,7 +254,8 @@
       .quick-on-danger { border-color: var(--danger); color: var(--danger); }
       .quick-on-warn { border-color: var(--warn-border); color: var(--warn); }
       .quick-on-gray { border-color: var(--dim); color: var(--dim); }
-      .bulk-box { margin-top: .75rem; border: 1px dashed var(--border); border-radius: .6rem; padding: .75rem; }
+      .prefixo-linha { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .5rem; margin-bottom: .6rem; }
+      .chip-sm { padding: .22rem .6rem; font-size: .85rem; min-height: 1.9rem; }
       .pendencia { border: 1px solid var(--border); background: var(--surface-2); border-radius: .6rem; padding: .75rem; margin-top: .6rem; }
       .pendencia:first-of-type { margin-top: 0; }
       .uim-grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: .5rem; }
@@ -325,7 +326,7 @@
    para "mesma-origem": servidor pré-configurado, sem digitar endereço. */
 window.__FLASH_REPORT_SERVIDOR__ = "";
 window.__DPV_VERSAO_SERVIDOR__ = "";
-var DPV_VERSAO = "2026.12.23.1";
+var DPV_VERSAO = "2026.12.23.2";
 /* ================= Constantes dos postos =================
    Cada posto tem seu checklist próprio, com nome limpo na tela (sem
    selo). Todo item pode ser marcado "Não Aplicável"
@@ -5012,7 +5013,6 @@ var state = {
   headerOpen: false,
   showPostoHelp: false,
   expanded: new Set([0]),
-  bulkNumeros: "",
   photoBusy: "",
   photoError: "",
   pdfBusy: false,
@@ -6982,15 +6982,18 @@ function excluirMateriaPrimaCadastro(id) {
 var localPostoCadastros = lsGet(LS_POSTO_CADASTROS);
 if (!Array.isArray(localPostoCadastros)) localPostoCadastros = [];
 function normalizeApto(raw) {
-  /* Situação do instrumento: "apto", "nao_apto" ou "" (não
-     informado/legado). Aceita boolean e textos equivalentes. */
-  if (typeof raw === "boolean") return raw ? "apto" : "nao_apto";
+  /* Situação do instrumento: só "conforme" (Conforme),
+     "nao_conforme" (Não Conforme) ou "" (não informado). Valores
+     antigos migram na leitura, sem apagar dado: "apto"/true ->
+     Conforme; "nao_apto"/false -> Não Conforme. O nome do campo
+     continua "apto" por compatibilidade com banco/reports salvos. */
+  if (typeof raw === "boolean") return raw ? "conforme" : "nao_conforme";
   var texto = foldTexto(String(raw == null ? "" : raw))
     .replace(/-/g, "_").replace(/ /g, "_");
-  if (["apto", "conforme", "apto/conforme", "apto_conforme",
-       "true", "sim", "1"].indexOf(texto) >= 0) return "apto";
-  if (["nao_apto", "nao_conforme", "inapto", "false", "nao", "0"]
-      .indexOf(texto) >= 0) return "nao_apto";
+  if (["conforme", "apto", "apto/conforme", "apto_conforme",
+       "true", "sim", "1"].indexOf(texto) >= 0) return "conforme";
+  if (["nao_conforme", "nao_apto", "inapto", "false", "nao", "0"]
+      .indexOf(texto) >= 0) return "nao_conforme";
   return "";
 }
 function normalizePostoCadastro(raw, ctx) {
@@ -7012,7 +7015,8 @@ function normalizePostoCadastro(raw, ctx) {
       raw.codigo || "").trim(),
     validadeCalibracao: /^\d{4}-\d{2}-\d{2}$/.test(validade)
       ? validade : "",
-    apto: normalizeApto(raw.apto != null ? raw.apto : raw.conforme),
+    apto: normalizeApto(raw.apto != null ? raw.apto
+      : (raw.situacao != null ? raw.situacao : raw.conforme)),
     planta_area: plantaAreaDe({
       planta_area: raw.planta_area || raw.plantaArea ||
         ctx.planta_area || ctx.area || ctx.planta }).planta_area,
@@ -7051,13 +7055,15 @@ function instrumentoLinha(item) {
   if (item.validadeCalibracao) {
     partes.push("calibração até " + formatDate(item.validadeCalibracao));
   }
-  if (item.apto === "apto") partes.push("apto/conforme");
-  else if (item.apto === "nao_apto") partes.push("não apto");
+  if (normalizeApto(item.apto) === "conforme") partes.push("Conforme");
+  else if (normalizeApto(item.apto) === "nao_conforme") {
+    partes.push("Não Conforme");
+  }
   return partes.join(" · ");
 }
 function instrumentoAviso(item, d) {
   /* Aviso visual (não bloqueia): calibração vencida na data do
-     report ou instrumento marcado como não apto. */
+     report ou instrumento marcado como Não Conforme. */
   var avisos = [];
   var referencia = (d && d.reportDate) || todayISO();
   if (item.validadeCalibracao &&
@@ -7065,7 +7071,9 @@ function instrumentoAviso(item, d) {
     avisos.push("calibração vencida em " +
       formatDate(item.validadeCalibracao));
   }
-  if (item.apto === "nao_apto") avisos.push("instrumento não apto");
+  if (normalizeApto(item.apto) === "nao_conforme") {
+    avisos.push("instrumento Não Conforme");
+  }
   return avisos.length
     ? "Atenção: " + avisos.join(" · ") + " — confira antes de usar."
     : "";
@@ -7090,6 +7098,9 @@ function inspetoresInstrumentosLinhas(d) {
 localPostoCadastros = localPostoCadastros.map(function (item) {
   return normalizePostoCadastro(item, {});
 }).filter(function (item) { return item.nome && item.posto; });
+/* Regrava já migrado (apto -> Conforme, nao_apto -> Não Conforme),
+   sem apagar cadastro nenhum deste aparelho. */
+lsSet(LS_POSTO_CADASTROS, localPostoCadastros);
 function saveLocalPostoCadastros() {
   lsSet(LS_POSTO_CADASTROS, localPostoCadastros);
 }
@@ -10283,7 +10294,13 @@ function tuboHtml(d, tubo, tuboIndex) {
     '<input class="numero-input" id="tubo-numero-' + tuboIndex + '" data-tubo-numero="' + tuboIndex +
     '" value="' + esc(tubeSuffix(tubo.numero, d.tubePrefix)) + '" maxlength="50" autocomplete="off" inputmode="numeric" ' +
     'aria-label="' + (prefix !== "" ? "Restante do número do tubo " + (tuboIndex + 1) + ", prefixo " + esc(prefix) + " automático" : "Número do tubo " + (tuboIndex + 1)) +
-    '" placeholder="' + (prefix !== "" ? "Ex.: 1001" : "Ex.: 26 4 1001") + '" /></div></div>' +
+    '" placeholder="' + (prefix !== "" ? "Ex.: 1001" : "Ex.: 26 4 1001") + '" /></div>' +
+    (prefix !== "" && tubo.numero.trim() === ""
+      ? '<p class="small-dim" style="margin:.35rem 0 0">O prefixo ' +
+        esc(prefix) + " já entra automático: digite só o restante " +
+        "do número (ex.: 1001 vira " + esc(prefix) + " 1001).</p>"
+      : "") +
+    "</div>" +
     '<span class="badge ' + badge.cls + '">' + esc(badge.text) + "</span>" +
     '<button type="button" class="btn btn-sm" aria-expanded="true" aria-label="Recolher tubo ' + esc(numeroLabel) +
     '" data-action="toggle-tubo" data-index="' + tuboIndex + '">' + icon("chevUp", 18) + "</button></div>";
@@ -10582,12 +10599,13 @@ function postoCadastrosSectionHtml(d) {
           '<select class="input" id="pc-instrumento-apto">' +
           '<option value=""' +
           (form.apto ? "" : " selected") + ">Selecione</option>" +
-          '<option value="apto"' +
-          (form.apto === "apto" ? " selected" : "") +
-          ">Apto/Conforme</option>" +
-          '<option value="nao_apto"' +
-          (form.apto === "nao_apto" ? " selected" : "") +
-          ">Não apto</option></select></div>") +
+          '<option value="conforme"' +
+          (normalizeApto(form.apto) === "conforme" ? " selected" : "") +
+          ">Conforme</option>" +
+          '<option value="nao_conforme"' +
+          (normalizeApto(form.apto) === "nao_conforme"
+            ? " selected" : "") +
+          ">Não Conforme</option></select></div>") +
       "</div>" +
       '<div class="mp-form-actions">' +
       '<button type="button" class="btn btn-primary" ' +
@@ -10713,7 +10731,10 @@ function materiaPrimaSectionHtml(d) {
     '<p class="small-dim" style="margin:0 0 .75rem">Projeto: <strong style="color:var(--text)">' +
     esc(d.projeto && d.projeto.trim() ? d.projeto.trim() : "preencha o projeto no cabeçalho (Editar)") +
     "</strong> · Planta/Área: <strong style=\"color:var(--text)\">" +
-    esc(plantaAreaCurta(d)) + "</strong>. Ao salvar, ela já fica marcada como usada neste report." +
+    esc(plantaAreaCurta(d)) + "</strong> · Posto: " +
+    "<strong style=\"color:var(--text)\">" +
+    esc(normalizarPosto(d.posto, d)) +
+    "</strong>. Ao salvar, ela já fica marcada como usada neste report." +
     (editando ? " Se mudar lote, fabricante ou data cadastrada, entra como novo cadastro do mesmo produto (troca) e a anterior fica preservada." : "") +
     "</p>" +
     '<div class="mp-form-grid">' + tipoCampo +
@@ -10750,6 +10771,84 @@ function montarHtml(d) {
       '<button type="button" class="btn btn-primary" style="margin-top:.75rem" data-action="limpar-exemplo">' +
       icon("x", 16) + " Limpar exemplo e começar</button></div>";
   }
+  /* Posto primeiro: selecionar Planta/Área e posto antes de
+     preencher o restante — a Matéria-Prima (seção 2) só é
+     preenchida depois de entrar no posto selecionado, na ordem
+     do fluxo do posto. */
+  var posto = normalizarPosto(d.posto, d);
+  var paAtual = plantaAreaDe(d);
+  var travado = plantaAreaTravada();
+  var postosArea = postosDaArea(paAtual.area, paAtual.planta);
+  var postoHtml = "";
+  postoHtml += '<div style="margin-bottom:.75rem">' +
+    '<label class="label" for="planta-area-select">Planta/Área</label>' +
+    '<select class="input" id="planta-area-select"' +
+    (travado ? ' disabled aria-disabled="true"' : "") + ">" +
+    opcoesPlantaAreaHtml(paAtual.planta_area, false) +
+    "</select></div>" +
+    '<p class="small-dim" style="margin:-.4rem 0 .75rem">' +
+    (travado
+      ? "Planta/Área preenchida pelo seu cadastro e travada para verificador."
+      : serverUrl()
+        ? "Administrador escolhe a Planta/Área; postos e checklist são os dela, sem misturar."
+        : "Sem servidor: Planta/Área/posto escolhidos ficam lembrados neste aparelho. Cadastro local em Sobre, no fim da página.") +
+    "</p>";
+  if (state.confirmAreaChange) {
+    postoHtml += '<div class="warn-box" style="color:var(--text);margin:0 0 .75rem" role="alert">' +
+      '<p style="margin:0;font-weight:600">Confirmar troca de Planta/Área?</p>' +
+      '<p style="margin:.3rem 0 0;font-size:.92rem">' +
+      esc(trocaPlantaAreaTexto(d, state.confirmAreaChange.planta,
+        state.confirmAreaChange.area)) + "</p>" +
+      '<div class="row" style="margin-top:.6rem">' +
+      '<button type="button" class="btn btn-sm btn-danger-solid" data-action="confirmar-troca-area">Confirmar troca para ' +
+      esc(state.confirmAreaChange.area) + "</button>" +
+      '<button type="button" class="btn btn-sm" data-action="cancelar-troca-area">Cancelar e manter ' +
+      esc(paAtual.area) + "</button></div></div>";
+  }
+  if (postosArea.length > 1) {
+    postoHtml += '<div style="margin-bottom:.75rem">' +
+      '<label class="label" for="posto-select">Posto</label>' +
+      '<select class="input posto-select" id="posto-select">' +
+      postosArea.map(function (def) {
+        return '<option value="' + esc(def.nome) + '"' +
+          (posto === def.nome ? " selected" : "") + ">" +
+          esc(def.nome) + (def.sem_tubos ? " (sem tubos)" : "") +
+          "</option>";
+      }).join("") + "</select>" +
+      '<p class="small-dim" style="margin:.35rem 0 0">Um report por planta/área/posto/turno: o checklist é o do posto escolhido nesta área e a última seleção fica lembrada neste aparelho. Até ' +
+      MAX_FOTOS + " fotos por posto, todas neste report.</p></div>";
+  } else if (postosArea.length === 1) {
+    postoHtml += '<div style="margin-bottom:.75rem">' +
+      '<span class="label">Posto</span>' +
+      '<p style="margin:0;font-weight:600">' +
+      (areaEhSakarya(paAtual.area, paAtual.planta)
+        ? "Inspeção de tubos (como Saída de Fábrica) — sem seletor de postos em Sakarya"
+        : esc(posto)) + "</p>" +
+      '<p class="small-dim" style="margin:.35rem 0 0">Checklist: ' +
+      esc((postosArea[0].itens || []).join(", ")) + ". Até " +
+      MAX_FOTOS + " fotos neste report.</p></div>";
+  } else {
+    postoHtml += '<p class="error-box" role="alert">Esta área está sem postos configurados. ' +
+      (serverUrl()
+        ? "Peça ao administrador para cadastrar os postos em Usuários → Planta/Área."
+        : "Cadastre os postos em Sobre → Planta/Área, no fim da página.") +
+      "</p>";
+  }
+  if (state.confirmPostoChange) {
+    postoHtml += '<div class="warn-box" style="color:var(--text);margin:0 0 .75rem" role="alert">' +
+      '<p style="margin:0;font-weight:600">Confirmar troca de posto?</p>' +
+      '<p style="margin:.3rem 0 0;font-size:.92rem">' +
+      esc(trocaPostoTexto(d, state.confirmPostoChange)) + "</p>" +
+      '<div class="row" style="margin-top:.6rem">' +
+      '<button type="button" class="btn btn-sm btn-danger-solid" data-action="confirmar-troca-posto">Confirmar troca para ' +
+      esc(state.confirmPostoChange) + "</button>" +
+      '<button type="button" class="btn btn-sm" data-action="cancelar-troca-posto">Cancelar e manter ' +
+      esc(posto) + "</button></div></div>";
+  }
+  html += sectionHtml("»", "Comece pelo posto deste report",
+    "var(--teal-315)",
+    "Selecione a Planta/Área e o posto antes de preencher o restante. Depois siga a ordem do fluxo deste posto: Resumo, Matéria-Prima, verificações/tubos, inspetores e instrumentos e as demais seções.",
+    "", postoHtml);
   /* Anotações brutas com organização local simples (sem IA). */
   html += '<section class="card card-accent"><div class="row" style="gap:.5rem">' +
     '<span style="color:var(--accent)">' + icon("sparkles", 20) + "</span>" +
@@ -10823,81 +10922,17 @@ function montarHtml(d) {
     '<label class="sr-only" for="resumo">Resumo do turno</label>' +
     '<textarea class="input" id="resumo" data-bind="resumo" rows="3" placeholder="Ex.: Verificação concluída conforme programado, com uma ocorrência contida no turno.">' +
     esc(d.resumo) + "</textarea>");
-  /* 2 Matéria-Prima */
+  /* 2 Matéria-Prima — depois do posto selecionado no topo */
   html += sectionHtml("2", "Matéria-Prima", "var(--blue-247)",
-    "Matérias-primas utilizadas neste projeto/report: produto, lote, fabricante e data cadastrada no sistema interno.",
+    "Posto já selecionado acima (" + plantaAreaCurta(d) + " · " +
+    posto + "): marque ou cadastre as matérias-primas utilizadas " +
+    "neste posto/projeto — produto, lote, fabricante e data " +
+    "cadastrada no sistema interno.",
     "", materiaPrimaSectionHtml(d));
-  /* 3 Verificações — um report por planta/área/posto/turno */
-  var posto = normalizarPosto(d.posto, d);
-  var paAtual = plantaAreaDe(d);
-  var travado = plantaAreaTravada();
-  var postosArea = postosDaArea(paAtual.area, paAtual.planta);
+  /* 3 Verificações — um report por planta/área/posto/turno.
+     Planta/Área e posto já foram selecionados no topo, antes do
+     Resumo e da Matéria-Prima. */
   var verificacoes = "";
-  verificacoes += '<div style="margin-bottom:.75rem">' +
-    '<label class="label" for="planta-area-select">Planta/Área</label>' +
-    '<select class="input" id="planta-area-select"' +
-    (travado ? ' disabled aria-disabled="true"' : "") + ">" +
-    opcoesPlantaAreaHtml(paAtual.planta_area, false) +
-    "</select></div>" +
-    '<p class="small-dim" style="margin:-.4rem 0 .75rem">' +
-    (travado
-      ? "Planta/Área preenchida pelo seu cadastro e travada para verificador."
-      : serverUrl()
-        ? "Administrador escolhe a Planta/Área; postos e checklist são os dela, sem misturar."
-        : "Sem servidor: Planta/Área/posto escolhidos ficam lembrados neste aparelho. Cadastro local em Sobre, no fim da página.") +
-    "</p>";
-  if (state.confirmAreaChange) {
-    verificacoes += '<div class="warn-box" style="color:var(--text);margin:0 0 .75rem" role="alert">' +
-      '<p style="margin:0;font-weight:600">Confirmar troca de Planta/Área?</p>' +
-      '<p style="margin:.3rem 0 0;font-size:.92rem">' +
-      esc(trocaPlantaAreaTexto(d, state.confirmAreaChange.planta,
-        state.confirmAreaChange.area)) + "</p>" +
-      '<div class="row" style="margin-top:.6rem">' +
-      '<button type="button" class="btn btn-sm btn-danger-solid" data-action="confirmar-troca-area">Confirmar troca para ' +
-      esc(state.confirmAreaChange.area) + "</button>" +
-      '<button type="button" class="btn btn-sm" data-action="cancelar-troca-area">Cancelar e manter ' +
-      esc(paAtual.area) + "</button></div></div>";
-  }
-  if (postosArea.length > 1) {
-    verificacoes += '<div style="margin-bottom:.75rem">' +
-      '<label class="label" for="posto-select">Posto</label>' +
-      '<select class="input posto-select" id="posto-select">' +
-      postosArea.map(function (def) {
-        return '<option value="' + esc(def.nome) + '"' +
-          (posto === def.nome ? " selected" : "") + ">" +
-          esc(def.nome) + (def.sem_tubos ? " (sem tubos)" : "") +
-          "</option>";
-      }).join("") + "</select>" +
-      '<p class="small-dim" style="margin:.35rem 0 0">Um report por planta/área/posto/turno: o checklist é o do posto escolhido nesta área e a última seleção fica lembrada neste aparelho. Até ' +
-      MAX_FOTOS + " fotos por posto, todas neste report.</p></div>";
-  } else if (postosArea.length === 1) {
-    verificacoes += '<div style="margin-bottom:.75rem">' +
-      '<span class="label">Posto</span>' +
-      '<p style="margin:0;font-weight:600">' +
-      (areaEhSakarya(paAtual.area, paAtual.planta)
-        ? "Inspeção de tubos (como Saída de Fábrica) — sem seletor de postos em Sakarya"
-        : esc(posto)) + "</p>" +
-      '<p class="small-dim" style="margin:.35rem 0 0">Checklist: ' +
-      esc((postosArea[0].itens || []).join(", ")) + ". Até " +
-      MAX_FOTOS + " fotos neste report.</p></div>";
-  } else {
-    verificacoes += '<p class="error-box" role="alert">Esta área está sem postos configurados. ' +
-      (serverUrl()
-        ? "Peça ao administrador para cadastrar os postos em Usuários → Planta/Área."
-        : "Cadastre os postos em Sobre → Planta/Área, no fim da página.") +
-      "</p>";
-  }
-  if (state.confirmPostoChange) {
-    verificacoes += '<div class="warn-box" style="color:var(--text);margin:0 0 .75rem" role="alert">' +
-      '<p style="margin:0;font-weight:600">Confirmar troca de posto?</p>' +
-      '<p style="margin:.3rem 0 0;font-size:.92rem">' +
-      esc(trocaPostoTexto(d, state.confirmPostoChange)) + "</p>" +
-      '<div class="row" style="margin-top:.6rem">' +
-      '<button type="button" class="btn btn-sm btn-danger-solid" data-action="confirmar-troca-posto">Confirmar troca para ' +
-      esc(state.confirmPostoChange) + "</button>" +
-      '<button type="button" class="btn btn-sm" data-action="cancelar-troca-posto">Cancelar e manter ' +
-      esc(posto) + "</button></div></div>";
-  }
   if (state.showPostoHelp) {
     verificacoes += '<p class="small-dim" style="margin:0 0 .75rem;border:1px solid var(--border);background:var(--surface-2);border-radius:.6rem;padding:.65rem .8rem">' +
       (ehExtrusora(d)
@@ -10919,17 +10954,24 @@ function montarHtml(d) {
     verificacoes += '<div id="tube-stats">' + verificacaoStatsHtml(d) + "</div>";
     verificacoes += parametrosHtml(d);
   } else {
-    verificacoes += '<div class="row" style="gap:.4rem;margin-bottom:.75rem">' +
-      '<label class="label" style="margin:0 .25rem 0 0" for="prefixo-tubo">Prefixo</label>' +
+    /* Prefixo discreto: uma linha só, explicando que ele já entra
+       automático no número de cada tubo. */
+    verificacoes += '<div class="prefixo-linha">' +
+      '<span class="small-dim"><strong style="color:var(--text)">Prefixo automático' +
+      (prefix !== "" ? " " + esc(prefix) : "") + ":</strong> " +
+      (prefix !== ""
+        ? "já entra no número de cada tubo — digite só o restante."
+        : "nenhum — digite o número completo de cada tubo.") +
+      "</span>" +
       PREFIX_OPTIONS.map(function (option) {
-        return '<button type="button" class="chip' + (prefix === option ? " chip-on-accent" : " chip-dim") +
+        return '<button type="button" class="chip chip-sm' + (prefix === option ? " chip-on-accent" : " chip-dim") +
           '" aria-pressed="' + (prefix === option) + '" aria-label="Prefixo ' + esc(option) +
           '" data-action="prefixo" data-value="' + esc(option) + '">' + esc(option) + "</button>";
       }).join("") +
-      '<button type="button" class="chip' + (prefix === "" ? " chip-on-accent" : " chip-dim") +
+      '<button type="button" class="chip chip-sm' + (prefix === "" ? " chip-on-accent" : " chip-dim") +
       '" aria-pressed="' + (prefix === "") + '" data-action="prefixo" data-value="">Sem prefixo</button>' +
-      '<input class="input" style="width:6rem;padding:.4rem .7rem;font-weight:600" id="prefixo-tubo" data-prefixo-manual="1" ' +
-      'aria-label="Prefixo automático do tubo (manual)" placeholder="Outro" autocomplete="off" value="' + esc(d.tubePrefix) + '" /></div>';
+      '<input class="input" style="width:5rem;padding:.3rem .55rem;font-size:.9rem" id="prefixo-tubo" data-prefixo-manual="1" ' +
+      'aria-label="Outro prefixo automático do tubo (manual)" title="Outro prefixo" placeholder="Outro" autocomplete="off" value="' + esc(d.tubePrefix) + '" /></div>';
     verificacoes += '<div id="tube-stats">' + verificacaoStatsHtml(d) + "</div>";
     if (d.tubos.length > 1) {
       verificacoes += '<div class="row" style="justify-content:flex-end;gap:.75rem;margin-top:.5rem">' +
@@ -10938,17 +10980,9 @@ function montarHtml(d) {
     }
     verificacoes += '<div style="margin-top:.25rem">' +
       d.tubos.map(function (tubo, i) { return tuboHtml(d, tubo, i); }).join("") + "</div>";
-    verificacoes += '<div class="row" style="margin-top:.75rem">' +
-      '<button type="button" class="btn" data-action="adicionar-tubo">' + icon("plus", 16) + " Adicionar tubo</button></div>";
-    verificacoes += '<div class="bulk-box"><label class="label" for="tubos-varios">Vários tubos de uma vez (restantes separados por vírgula ou espaço' +
-      (prefix !== "" ? "; o prefixo " + esc(prefix) + " entra automático em cada um" : "") + ")</label>" +
-      '<input class="input" id="tubos-varios" autocomplete="off" placeholder="' +
-      (prefix !== "" ? "Ex.: 1001, 1002, 1003, 1004" : "Ex.: 26 4 1001, 26 4 1002") + '" value="' + esc(state.bulkNumeros) + '" />' +
-      '<p class="small-dim" style="margin:.35rem 0 0">Também pode colar os números completos separados por vírgula — o prefixo não duplica.</p>' +
-      '<div class="row" style="margin-top:.5rem">' +
-      '<button type="button" class="btn btn-sm" data-action="adicionar-varios">Adicionar tubos</button>' +
-      '<button type="button" class="btn btn-sm" data-action="adicionar-varios-copiando">Adicionar copiando o último tubo</button>' +
-      "</div></div>";
+    verificacoes += '<div class="row" style="margin-top:.75rem;gap:.6rem;align-items:center">' +
+      '<button type="button" class="btn btn-primary" data-action="adicionar-tubo">' + icon("plus", 16) + " Adicionar tubo</button>" +
+      '<span class="small-dim">Um tubo de cada vez: toque em Adicionar tubo, digite o número e marque os requisitos dentro do cartão do tubo.</span></div>';
   }
   html += sectionHtml("3", "Verificações realizadas — " + plantaAreaCurta(d) + " · " + posto, "var(--teal-315)", "",
     '<button type="button" class="help-btn" aria-expanded="' + state.showPostoHelp +
@@ -11616,7 +11650,6 @@ function startBlank() {
   state.applied = {};
   state.notes = "";
   state.notesError = "";
-  state.bulkNumeros = "";
   state.headerOpen = true;
   state.confirmPostoChange = null;
   state.confirmAreaChange = null;
@@ -11662,56 +11695,6 @@ function finishTubo(index, updated) {
   render();
   autosaveDraft();
 }
-function adicionarTubosComAviso(novos) {
-  var d = state.draft;
-  var vistos = {};
-  d.tubos.forEach(function (tubo) {
-    var numero = completeTubeNumber(tubo.numero, d.tubePrefix).trim();
-    if (numero) vistos[numero] = true;
-  });
-  var duplicados = [];
-  novos.forEach(function (tubo) {
-    var numero = completeTubeNumber(tubo.numero, d.tubePrefix).trim();
-    if (!numero) return;
-    if (vistos[numero] ||
-        lancamentosAnterioresTurno(d, numero, tubo).length > 0) {
-      if (duplicados.indexOf(numero) === -1) duplicados.push(numero);
-      tubo.vinculoHistorico = true;
-    }
-    vistos[numero] = true;
-  });
-  if (duplicados.length) {
-    var texto = "Atenção: número(s) já lançado(s) neste turno/report: " +
-      duplicados.join(", ") + ".\n\n" +
-      "Manter como novo lançamento vinculado ao histórico, sem apagar " +
-      "o lançamento anterior? A sequência pendente → tubo retrabalhado/" +
-      "liberado aparece no report, e-mail, PDF local e análise.\n\n" +
-      "Cancelar adiciona só os números novos.";
-    var confirmar = typeof window !== "undefined" &&
-        typeof window.confirm === "function" ? window.confirm(texto)
-      : (typeof confirm === "function" ? confirm(texto) : true);
-    if (!confirmar) {
-      novos = novos.filter(function (tubo) {
-        return !tubo.vinculoHistorico;
-      });
-      state.notice = "Duplicidade não adicionada: " +
-        duplicados.join(", ") +
-        ". O lançamento anterior continua no histórico do turno.";
-      if (!novos.length) { render(); return; }
-    }
-  }
-  addTubos(novos);
-  novos.forEach(function (tubo) {
-    if (tubo.vinculoHistorico) vincularDuplicado(d, tubo);
-  });
-  if (duplicados.length) {
-    state.notice = "Novo lançamento vinculado ao histórico do tubo: " +
-      duplicados.join(", ") +
-      ". O lançamento anterior não foi apagado.";
-    render();
-    autosaveDraft();
-  }
-}
 function aplicarSelecaoVinculo(destino, campo, valor) {
   if (!valor) {
     destino.plant_id = "";
@@ -11740,17 +11723,8 @@ function addTubos(novos) {
   } else if (novos.length === 1) {
     state.expanded.add(atuais.length);
   }
-  state.bulkNumeros = "";
   render();
   autosaveDraft();
-}
-function parseBulkNumeros() {
-  var parts = /[,;\n]/.test(state.bulkNumeros)
-    ? state.bulkNumeros.split(/[,;\n]+/)
-    : state.bulkNumeros.split(/\s+/);
-  return parts.map(function (part) {
-    return completeTubeNumber(part, state.draft.tubePrefix);
-  }).filter(Boolean);
 }
 function changeTubePrefix(value) {
   var d = state.draft;
@@ -12311,8 +12285,7 @@ document.addEventListener("click", function (event) {
   if (["tubo-manter-duplicado", "projeto-usar", "aplicar-sugestao",
        "prefixo", "situacao", "marcar-todos",
        "marcar-parametros-conforme", "duplicar-tubo", "remover-tubo",
-       "adicionar-tubo", "adicionar-varios",
-       "adicionar-varios-copiando", "orvalho-recalcular",
+       "adicionar-tubo", "orvalho-recalcular",
        "item-status", "parametro-status", "parametro-disposicao",
        "item-disposicao", "pendencia-geral-motivo",
        "naoacompanhado-obs", "gerar-descricao",
@@ -12691,7 +12664,7 @@ document.addEventListener("click", function (event) {
         matricula: pcAchado.matricula || "",
         identificacao: pcAchado.identificacao,
         validadeCalibracao: pcAchado.validadeCalibracao,
-        apto: pcAchado.apto || "" };
+        apto: normalizeApto(pcAchado.apto) };
       state.postoCadastroMsg = "";
       render();
     } else if (action === "pc-excluir") {
@@ -12917,20 +12890,6 @@ document.addEventListener("click", function (event) {
     render(); autosaveDraft();
   } else if (action === "adicionar-tubo") {
     addTubos([blankTubo("", d.posto, d)]);
-  } else if (action === "adicionar-varios") {
-    adicionarTubosComAviso(parseBulkNumeros().map(function (numero) {
-      return blankTubo(numero, d.posto, d);
-    }));
-  } else if (action === "adicionar-varios-copiando") {
-    var ultimo = d.tubos[d.tubos.length - 1];
-    if (!ultimo) return;
-    adicionarTubosComAviso(parseBulkNumeros().map(function (numero) {
-      var c = clone(ultimo);
-      c.numero = numero;
-      c.vinculoHistorico = false;
-      c.historicoAnterior = [];
-      return c;
-    }));
   } else if (action === "orvalho-recalcular") {
     var tuboOrvalho = d.tubos[index];
     var entradaOrvalho = tuboOrvalho &&
@@ -13321,7 +13280,6 @@ document.addEventListener("input", function (event) {
     if (state.notesError) { state.notesError = ""; }
     return;
   }
-  if (el.id === "tubos-varios") { state.bulkNumeros = el.value; return; }
   if (el.id === "busca-historico") {
     state.historyQuery = el.value;
     var pos = el.selectionStart;
