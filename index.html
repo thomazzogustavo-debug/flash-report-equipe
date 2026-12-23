@@ -325,7 +325,7 @@
    para "mesma-origem": servidor pré-configurado, sem digitar endereço. */
 window.__FLASH_REPORT_SERVIDOR__ = "";
 window.__DPV_VERSAO_SERVIDOR__ = "";
-var DPV_VERSAO = "2026.12.22.12";
+var DPV_VERSAO = "2026.12.23.1";
 /* ================= Constantes dos postos =================
    Cada posto tem seu checklist próprio, com nome limpo na tela (sem
    selo). Todo item pode ser marcado "Não Aplicável"
@@ -5041,9 +5041,11 @@ var state = {
   confirmDeleteMateriaPrimaId: null,
   postoCadastroForms: {
     inspetor: { id: null, serverId: null, clientId: "", nome: "",
-      identificacao: "", validadeCalibracao: "" },
+      matricula: "", identificacao: "", validadeCalibracao: "",
+      apto: "" },
     instrumento: { id: null, serverId: null, clientId: "", nome: "",
-      identificacao: "", validadeCalibracao: "" } },
+      matricula: "", identificacao: "", validadeCalibracao: "",
+      apto: "" } },
   postoCadastroMsg: "", postoCadastroBusy: false,
   confirmDeletePostoCadastroId: null,
   consultaReports: null, consultaAnalise: null, consultaBusy: false, consultaErro: "",
@@ -6979,6 +6981,18 @@ function excluirMateriaPrimaCadastro(id) {
    sincroniza como matéria-prima/projetos. */
 var localPostoCadastros = lsGet(LS_POSTO_CADASTROS);
 if (!Array.isArray(localPostoCadastros)) localPostoCadastros = [];
+function normalizeApto(raw) {
+  /* Situação do instrumento: "apto", "nao_apto" ou "" (não
+     informado/legado). Aceita boolean e textos equivalentes. */
+  if (typeof raw === "boolean") return raw ? "apto" : "nao_apto";
+  var texto = foldTexto(String(raw == null ? "" : raw))
+    .replace(/-/g, "_").replace(/ /g, "_");
+  if (["apto", "conforme", "apto/conforme", "apto_conforme",
+       "true", "sim", "1"].indexOf(texto) >= 0) return "apto";
+  if (["nao_apto", "nao_conforme", "inapto", "false", "nao", "0"]
+      .indexOf(texto) >= 0) return "nao_apto";
+  return "";
+}
 function normalizePostoCadastro(raw, ctx) {
   raw = raw && typeof raw === "object" ? raw : { nome: raw };
   ctx = ctx || {};
@@ -6992,10 +7006,13 @@ function normalizePostoCadastro(raw, ctx) {
     clientId: String(raw.clientId || raw.client_id || ""),
     tipo: tipo,
     nome: String(raw.nome || raw.name || "").trim(),
+    matricula: String(raw.matricula || raw["matrícula"] ||
+      raw.registration || "").trim(),
     identificacao: String(raw.identificacao || raw.tag ||
       raw.codigo || "").trim(),
     validadeCalibracao: /^\d{4}-\d{2}-\d{2}$/.test(validade)
       ? validade : "",
+    apto: normalizeApto(raw.apto != null ? raw.apto : raw.conforme),
     planta_area: plantaAreaDe({
       planta_area: raw.planta_area || raw.plantaArea ||
         ctx.planta_area || ctx.area || ctx.planta }).planta_area,
@@ -7020,15 +7037,38 @@ function normalizePostoCadastros(raw, tipo, ctx) {
 function postoCadastroIdentity(item) {
   if (item.clientId) return item.tipo + "|" + item.clientId;
   return [item.tipo, foldTexto(item.planta_area), foldTexto(item.posto),
-    foldTexto(item.nome), foldTexto(item.identificacao)].join("|");
+    foldTexto(item.nome), foldTexto(item.identificacao),
+    foldTexto(item.matricula)].join("|");
+}
+function inspetorLinha(item) {
+  return item.matricula
+    ? item.nome + " (matrícula " + item.matricula + ")"
+    : item.nome;
 }
 function instrumentoLinha(item) {
   var partes = [item.nome];
-  if (item.identificacao) partes.push(item.identificacao);
+  if (item.identificacao) partes.push("código " + item.identificacao);
   if (item.validadeCalibracao) {
     partes.push("calibração até " + formatDate(item.validadeCalibracao));
   }
+  if (item.apto === "apto") partes.push("apto/conforme");
+  else if (item.apto === "nao_apto") partes.push("não apto");
   return partes.join(" · ");
+}
+function instrumentoAviso(item, d) {
+  /* Aviso visual (não bloqueia): calibração vencida na data do
+     report ou instrumento marcado como não apto. */
+  var avisos = [];
+  var referencia = (d && d.reportDate) || todayISO();
+  if (item.validadeCalibracao &&
+      item.validadeCalibracao < referencia) {
+    avisos.push("calibração vencida em " +
+      formatDate(item.validadeCalibracao));
+  }
+  if (item.apto === "nao_apto") avisos.push("instrumento não apto");
+  return avisos.length
+    ? "Atenção: " + avisos.join(" · ") + " — confira antes de usar."
+    : "";
 }
 function inspetoresInstrumentosLinhas(d) {
   var linhas = [];
@@ -7036,7 +7076,7 @@ function inspetoresInstrumentosLinhas(d) {
   if (inspetores.length) {
     linhas.push((inspetores.length === 1
       ? "Inspetor do posto: " : "Inspetores do posto: ") +
-      inspetores.map(function (i) { return i.nome; }).join("; ") + ".");
+      inspetores.map(inspetorLinha).join("; ") + ".");
   }
   var instrumentos = normalizePostoCadastros(
     d && d.instrumentos, "instrumento", d);
@@ -7100,8 +7140,9 @@ function postPostoCadastro(item) {
     body: JSON.stringify({
       id: item.serverId || undefined,
       client_id: postoCadastroClientId(item),
-      nome: item.nome, identificacao: item.identificacao,
-      validade_calibracao: item.validadeCalibracao,
+      nome: item.nome, matricula: item.matricula,
+      identificacao: item.identificacao,
+      validade_calibracao: item.validadeCalibracao, apto: item.apto,
       planta_area: item.planta_area, posto: item.posto
     })
   }, 15000).then(function (response) {
@@ -7212,7 +7253,8 @@ function selecionarPostoCadastro(item, selecionar) {
 }
 function limparPostoCadastroForm(tipo) {
   state.postoCadastroForms[tipo] = { id: null, serverId: null,
-    clientId: "", nome: "", identificacao: "", validadeCalibracao: "" };
+    clientId: "", nome: "", matricula: "", identificacao: "",
+    validadeCalibracao: "", apto: "" };
   state.confirmDeletePostoCadastroId = null;
 }
 function salvarPostoCadastro(tipo) {
@@ -10464,7 +10506,9 @@ function postoCadastrosSectionHtml(d) {
       html += catalogo.map(function (item) {
         var marcada = postoCadastroSelecionado(d, item);
         var detalhe = tipo === "instrumento"
-          ? instrumentoLinha(item) : item.nome;
+          ? instrumentoLinha(item) : inspetorLinha(item);
+        var aviso = tipo === "instrumento"
+          ? instrumentoAviso(item, d) : "";
         var apagar = state.confirmDeletePostoCadastroId === item.id
           ? '<button type="button" class="btn btn-sm btn-danger-solid" ' +
             'data-action="pc-excluir-confirmar" data-id="' + item.id +
@@ -10485,6 +10529,11 @@ function postoCadastrosSectionHtml(d) {
           "<span><strong>" + esc(item.nome) + "</strong>" +
           (detalhe !== item.nome
             ? '<br><span class="small-dim">' + esc(detalhe) + "</span>"
+            : "") +
+          (aviso
+            ? '<br><span class="warn-box" role="alert" ' +
+              'style="display:inline-block;margin-top:.35rem">' +
+              esc(aviso) + "</span>"
             : "") +
           '<br><span class="small-dim">' + esc(item.posto) + " · " +
           esc(item.planta_area) +
@@ -10521,13 +10570,24 @@ function postoCadastrosSectionHtml(d) {
         form.nome,
         tipo === "inspetor" ? "Ex.: nome do inspetor"
           : "Ex.: medidor de espessura") +
-      (tipo === "instrumento"
-        ? campo("pc-instrumento-identificacao", "Identificação",
+      (tipo === "inspetor"
+        ? campo("pc-inspetor-matricula", "Matrícula",
+            form.matricula, "Ex.: matrícula do inspetor")
+        : campo("pc-instrumento-identificacao", "Código",
             form.identificacao, "Ex.: F-1234") +
-          campo("pc-instrumento-validade",
-            "Validade da calibração (opcional)",
-            form.validadeCalibracao, "", "date")
-        : "") +
+          campo("pc-instrumento-validade", "Data de calibração",
+            form.validadeCalibracao, "", "date") +
+          '<div><label class="label" for="pc-instrumento-apto">' +
+          "Situação do instrumento</label>" +
+          '<select class="input" id="pc-instrumento-apto">' +
+          '<option value=""' +
+          (form.apto ? "" : " selected") + ">Selecione</option>" +
+          '<option value="apto"' +
+          (form.apto === "apto" ? " selected" : "") +
+          ">Apto/Conforme</option>" +
+          '<option value="nao_apto"' +
+          (form.apto === "nao_apto" ? " selected" : "") +
+          ">Não apto</option></select></div>") +
       "</div>" +
       '<div class="mp-form-actions">' +
       '<button type="button" class="btn btn-primary" ' +
@@ -10767,11 +10827,6 @@ function montarHtml(d) {
   html += sectionHtml("2", "Matéria-Prima", "var(--blue-247)",
     "Matérias-primas utilizadas neste projeto/report: produto, lote, fabricante e data cadastrada no sistema interno.",
     "", materiaPrimaSectionHtml(d));
-  /* 2B Inspetores e instrumentos do posto */
-  html += sectionHtml("2B", "Inspetores e instrumentos do posto",
-    "var(--blue-247)",
-    "Quem inspeciona e com qual instrumento neste posto: cadastro editável por Planta/Área e posto.",
-    "", postoCadastrosSectionHtml(d));
   /* 3 Verificações — um report por planta/área/posto/turno */
   var posto = normalizarPosto(d.posto, d);
   var paAtual = plantaAreaDe(d);
@@ -10899,6 +10954,12 @@ function montarHtml(d) {
     '<button type="button" class="help-btn" aria-expanded="' + state.showPostoHelp +
     '" aria-label="Ajuda: como preencher as verificações do posto" data-action="toggle-ajuda">' + icon("help", 20) + "</button>",
     verificacoes);
+  /* 3B Inspetores e instrumentos do posto (depois das verificações;
+     cada posto tem os seus, vários de cada) */
+  html += sectionHtml("3B", "Inspetores e instrumentos do posto",
+    "var(--blue-247)",
+    "Quem inspeciona e com qual instrumento neste posto: cadastro editável por Planta/Área e posto, vários inspetores e instrumentos por posto.",
+    "", postoCadastrosSectionHtml(d));
   /* 4 Descrição do Posto */
   var descricao = '<div class="row">' +
     '<button type="button" class="btn btn-green" data-action="gerar-descricao">' + icon("sparkles", 18) + " " +
@@ -12627,8 +12688,10 @@ document.addEventListener("click", function (event) {
       state.postoCadastroForms[pcAchado.tipo] = {
         id: pcAchado.id, serverId: pcAchado.serverId,
         clientId: pcAchado.clientId, nome: pcAchado.nome,
+        matricula: pcAchado.matricula || "",
         identificacao: pcAchado.identificacao,
-        validadeCalibracao: pcAchado.validadeCalibracao };
+        validadeCalibracao: pcAchado.validadeCalibracao,
+        apto: pcAchado.apto || "" };
       state.postoCadastroMsg = "";
       render();
     } else if (action === "pc-excluir") {
@@ -13235,9 +13298,11 @@ document.addEventListener("input", function (event) {
   if (el.id === "projeto-cliente") { state.projetoForm.cliente = el.value; return; }
   if (el.id === "projeto-dimensoes") { state.projetoForm.dimensoesNominais = el.value; return; }
   var pcCampos = { "pc-inspetor-nome": ["inspetor", "nome"],
+    "pc-inspetor-matricula": ["inspetor", "matricula"],
     "pc-instrumento-nome": ["instrumento", "nome"],
     "pc-instrumento-identificacao": ["instrumento", "identificacao"],
-    "pc-instrumento-validade": ["instrumento", "validadeCalibracao"] };
+    "pc-instrumento-validade": ["instrumento", "validadeCalibracao"],
+    "pc-instrumento-apto": ["instrumento", "apto"] };
   if (pcCampos[el.id]) {
     state.postoCadastroForms[pcCampos[el.id][0]][pcCampos[el.id][1]] =
       el.value;
@@ -13418,9 +13483,11 @@ document.addEventListener("change", function (event) {
     return;
   }
   var pcCamposChange = { "pc-inspetor-nome": ["inspetor", "nome"],
+    "pc-inspetor-matricula": ["inspetor", "matricula"],
     "pc-instrumento-nome": ["instrumento", "nome"],
     "pc-instrumento-identificacao": ["instrumento", "identificacao"],
-    "pc-instrumento-validade": ["instrumento", "validadeCalibracao"] };
+    "pc-instrumento-validade": ["instrumento", "validadeCalibracao"],
+    "pc-instrumento-apto": ["instrumento", "apto"] };
   if (pcCamposChange[el.id]) {
     state.postoCadastroForms[pcCamposChange[el.id][0]]
       [pcCamposChange[el.id][1]] = el.value;
