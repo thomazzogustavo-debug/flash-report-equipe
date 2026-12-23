@@ -325,7 +325,7 @@
    para "mesma-origem": servidor pré-configurado, sem digitar endereço. */
 window.__FLASH_REPORT_SERVIDOR__ = "";
 window.__DPV_VERSAO_SERVIDOR__ = "";
-var DPV_VERSAO = "2026.12.22.11";
+var DPV_VERSAO = "2026.12.22.12";
 /* ================= Constantes dos postos =================
    Cada posto tem seu checklist próprio, com nome limpo na tela (sem
    selo). Todo item pode ser marcado "Não Aplicável"
@@ -1099,6 +1099,7 @@ var LS_PREFS = "flashReportEquipe.prefs.v1";
 var LS_QUEUE = "flashReportEquipe.serverQueue.v1";
 var LS_PROJECTS = "flashReportEquipe.projects.v1";
 var LS_RAW_MATERIALS = "flashReportEquipe.materiasPrimas.v1";
+var LS_POSTO_CADASTROS = "flashReportEquipe.postoCadastros.v1";
 var LS_NCS = "flashReportEquipe.naoConformidades.v1";
 var LS_NC_QUEUE = "flashReportEquipe.naoConformidadesQueue.v1";
 var LS_NC_DRAFT = "flashReportEquipe.naoConformidadeDraft.v1";
@@ -1694,6 +1695,8 @@ function blankDraft(prefs) {
     dimensoesNominais: prefs.dimensoesNominais || "",
     resumo: "",
     materiasPrimas: [],
+    inspetores: [],
+    instrumentos: [],
     planta_area: pa.planta_area, planta: pa.planta, area: pa.area,
     plant_id: prefs.plant_id != null ? prefs.plant_id : null,
     area_id: prefs.area_id != null ? prefs.area_id : null,
@@ -1799,6 +1802,10 @@ function normalizeDraft(raw) {
   d.planta_area = pa.planta_area; d.planta = pa.planta; d.area = pa.area;
   d.materiasPrimas = normalizeRawMaterials(
     raw.materiasPrimas || raw.materias_primas || raw.raw_materials, d);
+  d.inspetores = normalizePostoCadastros(
+    raw.inspetores || raw.inspectors, "inspetor", d);
+  d.instrumentos = normalizePostoCadastros(
+    raw.instrumentos || raw.instruments, "instrumento", d);
   d.owner_user_id = raw.owner_user_id != null ? raw.owner_user_id : null;
   d.versao = raw.versao != null ? raw.versao
     : (raw.version != null ? raw.version : null);
@@ -2233,6 +2240,8 @@ function aplicarTrocaPosto(d, novoPosto) {
   d.sem_tubos = semTubosPosto(novoPosto,
     Object.assign({}, d, { posto_items: d.posto_items, sem_tubos: null }));
   d.fotos = [];
+  d.inspetores = [];
+  d.instrumentos = [];
   d.materiasPrimas = normalizeRawMaterials(
     (d.materiasPrimas || []).filter(function (m) {
       return !m.planta_area ||
@@ -2557,6 +2566,9 @@ function buildEmailBody(d) {
   if (materiasPrimasEmailLines(d).length) {
     sections.push(["Matéria-Prima"].concat(materiasPrimasEmailLines(d)));
   }
+  inspetoresInstrumentosLinhas(d).forEach(function (linha) {
+    sections.push([linha]);
+  });
   sections.push(
     ["Verificações realizadas — " + posto].concat(verificacoesLines));
   if (d.descricaoPosto.trim() !== "") {
@@ -2706,6 +2718,9 @@ function buildConsolidadoLocal(reports, opcoes) {
       secoes.push(["Matéria-Prima"].concat(
         materiasPrimasEmailLines(d)).join("\n"));
     }
+    inspetoresInstrumentosLinhas(d).forEach(function (linha) {
+      secoes.push(linha);
+    });
     secoes.push([(ehExtrusora(d)
       ? "Verificações realizadas — " + rotuloParametros(d).toLowerCase()
       : "Verificações realizadas")].concat(verificacoesEmailLines(d)).join("\n"));
@@ -3012,6 +3027,12 @@ function reportEmailHtml(d, opcoes) {
   html += emailTituloHtml("Resumo") + emailBulletsHtml(
     bulletLines(d.resumo, "[preencher o essencial do turno]"));
   if (!opcoes.mpComum) html += materiasPrimasTabelaHtml(d);
+  inspetoresInstrumentosLinhas(d).forEach(function (linha) {
+    var corte = linha.indexOf(": ");
+    html += '<p style="' + EMAIL_P + '"><strong>' +
+      esc(linha.slice(0, corte + 1)) + "</strong> " +
+      esc(linha.slice(corte + 2)) + "</p>";
+  });
   html += emailTituloHtml(opcoes.consolidado
     ? (ehExtrusora(d)
       ? "Verificações realizadas — " +
@@ -4121,6 +4142,10 @@ function buildFlashReportPdf(report, isExample, photos) {
         m.observacao || "—"];
     }), BLUE_247, null);
   }
+  inspetoresInstrumentosLinhas(report).forEach(function (linha) {
+    pdf.y -= 4;
+    pdf.paragraph(linha, { size: 10, leading: 14.5 });
+  });
   sectionHeading(pdf, nextSectionNumber(), "Verificações realizadas — " + posto, TEAL_315);
   if (ehExtrusora(report)) {
     var parametros = normalizeEntries(report.parametros, posto, report);
@@ -5014,6 +5039,13 @@ var state = {
     dataInicioUso: "", dataValidade: "", observacao: "" },
   materiaPrimaMsg: "", materiaPrimaBusy: false,
   confirmDeleteMateriaPrimaId: null,
+  postoCadastroForms: {
+    inspetor: { id: null, serverId: null, clientId: "", nome: "",
+      identificacao: "", validadeCalibracao: "" },
+    instrumento: { id: null, serverId: null, clientId: "", nome: "",
+      identificacao: "", validadeCalibracao: "" } },
+  postoCadastroMsg: "", postoCadastroBusy: false,
+  confirmDeletePostoCadastroId: null,
   consultaReports: null, consultaAnalise: null, consultaBusy: false, consultaErro: "",
   consultaDetalhe: null,
   consultaNcs: null, consultaAnaliseNc: null, consultaNcErro: "",
@@ -5245,6 +5277,9 @@ function reportToServer(d, status) {
         .map(rawMaterialToServer),
       materias_primas: normalizeRawMaterials(d.materiasPrimas, d)
         .map(rawMaterialToServer),
+      inspetores: normalizePostoCadastros(d.inspetores, "inspetor", d),
+      instrumentos: normalizePostoCadastros(
+        d.instrumentos, "instrumento", d),
       rawNotes: state.notes || "",
       ocorrencias: d.ocorrencias, paradas: d.paradas, seguranca: d.seguranca,
       descricaoPosto: d.descricaoPosto, uim: !!d.uim, status: status || "finalizado",
@@ -5520,6 +5555,7 @@ function authDepoisLogin(usuario, mensagem) {
   carregarConsolidadoServidor(false);
   syncProjects(true);
   syncRawMaterials(true);
+  syncPostoCadastros(true);
   if (serverQueue().length > 0) flushServerQueue(true);
   if (ncQueue().length > 0) flushNcQueue(true);
   if (authEhGestor()) buscarConsulta();
@@ -5552,6 +5588,7 @@ function verificarAuth() {
         carregarConsolidadoServidor(false);
         syncProjects(true);
         syncRawMaterials(true);
+        syncPostoCadastros(true);
         if (serverQueue().length > 0) flushServerQueue(true);
         if (ncQueue().length > 0) flushNcQueue(true);
         if (authEhGestor()) buscarConsulta();
@@ -6933,6 +6970,324 @@ function excluirMateriaPrimaCadastro(id) {
       { method: "DELETE" }, 15000).catch(function () { /* segue local */ });
   }
   setNotice(state.materiaPrimaMsg);
+}
+
+/* Inspetores e instrumentos de cada posto: cadastro editável por
+   Planta/Área + posto (podem trocar), seleção no Montar Report e
+   snapshot no report — editar/excluir cadastro não reescreve
+   report antigo. Sem servidor, fica neste aparelho; com servidor,
+   sincroniza como matéria-prima/projetos. */
+var localPostoCadastros = lsGet(LS_POSTO_CADASTROS);
+if (!Array.isArray(localPostoCadastros)) localPostoCadastros = [];
+function normalizePostoCadastro(raw, ctx) {
+  raw = raw && typeof raw === "object" ? raw : { nome: raw };
+  ctx = ctx || {};
+  var tipo = raw.tipo === "instrumento" ? "instrumento" : "inspetor";
+  var validade = String(raw.validadeCalibracao ||
+    raw.validade_calibracao || raw.calibration_valid_until || "").trim();
+  return {
+    id: raw.id != null ? raw.id : null,
+    serverId: raw.serverId != null ? raw.serverId
+      : (raw.server_id != null ? raw.server_id : null),
+    clientId: String(raw.clientId || raw.client_id || ""),
+    tipo: tipo,
+    nome: String(raw.nome || raw.name || "").trim(),
+    identificacao: String(raw.identificacao || raw.tag ||
+      raw.codigo || "").trim(),
+    validadeCalibracao: /^\d{4}-\d{2}-\d{2}$/.test(validade)
+      ? validade : "",
+    planta_area: plantaAreaDe({
+      planta_area: raw.planta_area || raw.plantaArea ||
+        ctx.planta_area || ctx.area || ctx.planta }).planta_area,
+    posto: String(raw.posto || ctx.posto || "").trim()
+  };
+}
+function normalizePostoCadastros(raw, tipo, ctx) {
+  if (!Array.isArray(raw)) return [];
+  var vistos = {};
+  return raw.map(function (item) {
+    var dados = normalizePostoCadastro(
+      Object.assign({}, item, { tipo: tipo }), ctx);
+    return dados;
+  }).filter(function (dados) {
+    if (!dados.nome) return false;
+    var chave = postoCadastroIdentity(dados);
+    if (vistos[chave]) return false;
+    vistos[chave] = true;
+    return true;
+  }).slice(0, 50);
+}
+function postoCadastroIdentity(item) {
+  if (item.clientId) return item.tipo + "|" + item.clientId;
+  return [item.tipo, foldTexto(item.planta_area), foldTexto(item.posto),
+    foldTexto(item.nome), foldTexto(item.identificacao)].join("|");
+}
+function instrumentoLinha(item) {
+  var partes = [item.nome];
+  if (item.identificacao) partes.push(item.identificacao);
+  if (item.validadeCalibracao) {
+    partes.push("calibração até " + formatDate(item.validadeCalibracao));
+  }
+  return partes.join(" · ");
+}
+function inspetoresInstrumentosLinhas(d) {
+  var linhas = [];
+  var inspetores = normalizePostoCadastros(d && d.inspetores, "inspetor", d);
+  if (inspetores.length) {
+    linhas.push((inspetores.length === 1
+      ? "Inspetor do posto: " : "Inspetores do posto: ") +
+      inspetores.map(function (i) { return i.nome; }).join("; ") + ".");
+  }
+  var instrumentos = normalizePostoCadastros(
+    d && d.instrumentos, "instrumento", d);
+  if (instrumentos.length) {
+    linhas.push((instrumentos.length === 1
+      ? "Instrumento do posto: " : "Instrumentos do posto: ") +
+      instrumentos.map(instrumentoLinha).join("; ") + ".");
+  }
+  return linhas;
+}
+localPostoCadastros = localPostoCadastros.map(function (item) {
+  return normalizePostoCadastro(item, {});
+}).filter(function (item) { return item.nome && item.posto; });
+function saveLocalPostoCadastros() {
+  lsSet(LS_POSTO_CADASTROS, localPostoCadastros);
+}
+function postoCadastroClientId(item) {
+  if (!item.clientId) {
+    item.clientId = "pc-" + item.tipo + "-" + (item.id || Date.now()) +
+      "-" + Math.floor(Math.random() * 100000);
+  }
+  return item.clientId;
+}
+function upsertLocalPostoCadastro(dados) {
+  var item = normalizePostoCadastro(dados, state.draft || {});
+  if (!item.nome || !item.posto) return null;
+  var found = null;
+  localPostoCadastros.forEach(function (atual) {
+    if (found || atual.tipo !== item.tipo) return;
+    if ((item.id != null && atual.id === item.id) ||
+        (item.serverId != null && atual.serverId === item.serverId) ||
+        (item.clientId && atual.clientId === item.clientId) ||
+        postoCadastroIdentity(atual) === postoCadastroIdentity(item)) {
+      found = atual;
+    }
+  });
+  if (found) {
+    var keepId = found.id;
+    Object.keys(item).forEach(function (k) { found[k] = item[k]; });
+    found.id = keepId;
+    postoCadastroClientId(found);
+    saveLocalPostoCadastros();
+    return found;
+  }
+  item.id = item.id != null ? item.id
+    : Date.now() + Math.floor(Math.random() * 1000);
+  postoCadastroClientId(item);
+  localPostoCadastros.push(item);
+  localPostoCadastros.sort(function (a, b) {
+    return (a.tipo + a.planta_area + a.posto + a.nome)
+      .localeCompare(b.tipo + b.planta_area + b.posto + b.nome, "pt-BR");
+  });
+  saveLocalPostoCadastros();
+  return item;
+}
+function postPostoCadastro(item) {
+  var rota = item.tipo === "inspetor" ? "/inspetores" : "/instrumentos";
+  return fetchWithTimeout(serverUrl() + rota, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      id: item.serverId || undefined,
+      client_id: postoCadastroClientId(item),
+      nome: item.nome, identificacao: item.identificacao,
+      validade_calibracao: item.validadeCalibracao,
+      planta_area: item.planta_area, posto: item.posto
+    })
+  }, 15000).then(function (response) {
+    return response.json().catch(function () { return {}; })
+      .then(function (data) {
+        if (!response.ok || !data.ok) {
+          throw new Error(data.erro ||
+            ("O servidor respondeu com erro " + response.status + "."));
+        }
+        return data[item.tipo];
+      });
+  });
+}
+function syncPostoCadastros(silent) {
+  if (!serverUrl() || state.postoCadastroBusy) {
+    return Promise.resolve(false);
+  }
+  state.postoCadastroBusy = true;
+  var rotas = [["inspetor", "/inspetores", "inspetores"],
+               ["instrumento", "/instrumentos", "instrumentos"]];
+  var chain = Promise.resolve();
+  rotas.forEach(function (rota) {
+    chain = chain.then(function () {
+      return fetchWithTimeout(serverUrl() + rota[1], {}, 15000)
+        .then(function (r) {
+          return r.json().catch(function () { return {}; })
+            .then(function (data) {
+              if (!r.ok || !data.ok) {
+                throw new Error(data.erro || "erro " + r.status);
+              }
+              (data[rota[2]] || []).forEach(function (salvo) {
+                upsertLocalPostoCadastro(Object.assign(
+                  {}, salvo, { tipo: rota[0], serverId: salvo.id }));
+              });
+            });
+        });
+    });
+  });
+  return chain.then(function () {
+    var pendentes = authEhGestor() ? []
+      : localPostoCadastros.filter(function (i) { return !i.serverId; });
+    var envio = Promise.resolve();
+    pendentes.forEach(function (item) {
+      envio = envio.then(function () {
+        return postPostoCadastro(item).then(function (salvo) {
+          item.serverId = salvo.id;
+          if (salvo.client_id) item.clientId = salvo.client_id;
+          saveLocalPostoCadastros();
+        });
+      });
+    });
+    return envio;
+  }).then(function () {
+    state.postoCadastroBusy = false;
+    if (!silent) {
+      state.postoCadastroMsg =
+        "Inspetores e instrumentos sincronizados com o servidor.";
+      render();
+    }
+    return true;
+  }).catch(function () {
+    state.postoCadastroBusy = false;
+    if (!silent) {
+      state.postoCadastroMsg = "Não consegui sincronizar agora. " +
+        "O cadastro continua salvo neste aparelho.";
+      render();
+    }
+    return false;
+  });
+}
+function postoCadastrosDoReport(d, tipo) {
+  var area = plantaAreaDe(d).planta_area;
+  var posto = normalizarPosto(d.posto, d);
+  return localPostoCadastros.filter(function (item) {
+    return item.tipo === tipo &&
+      foldTexto(item.planta_area) === foldTexto(area) &&
+      foldTexto(item.posto) === foldTexto(posto);
+  });
+}
+function postoCadastroSelecionado(d, item) {
+  var lista = item.tipo === "inspetor" ? d.inspetores : d.instrumentos;
+  return normalizePostoCadastros(lista, item.tipo, d).some(
+    function (atual) {
+      return postoCadastroIdentity(atual) ===
+          postoCadastroIdentity(item) ||
+        (item.clientId && atual.clientId === item.clientId) ||
+        (item.serverId != null && atual.serverId === item.serverId);
+    });
+}
+function selecionarPostoCadastro(item, selecionar) {
+  var d = state.draft;
+  var campo = item.tipo === "inspetor" ? "inspetores" : "instrumentos";
+  var atuais = normalizePostoCadastros(d[campo], item.tipo, d);
+  if (selecionar) {
+    if (!postoCadastroSelecionado(d, item)) {
+      atuais.push(normalizePostoCadastro(item, d));
+    }
+  } else {
+    atuais = atuais.filter(function (atual) {
+      return postoCadastroIdentity(atual) !==
+          postoCadastroIdentity(item) &&
+        !(item.clientId && atual.clientId === item.clientId) &&
+        !(item.serverId != null && atual.serverId === item.serverId);
+    });
+  }
+  d[campo] = normalizePostoCadastros(atuais, item.tipo, d);
+  registrarInteracaoVerificacao();
+}
+function limparPostoCadastroForm(tipo) {
+  state.postoCadastroForms[tipo] = { id: null, serverId: null,
+    clientId: "", nome: "", identificacao: "", validadeCalibracao: "" };
+  state.confirmDeletePostoCadastroId = null;
+}
+function salvarPostoCadastro(tipo) {
+  if (authEhGestor()) {
+    state.postoCadastroMsg =
+      "Gestor consulta inspetores e instrumentos, sem cadastrar ou editar.";
+    render(); return;
+  }
+  var form = state.postoCadastroForms[tipo];
+  var d = state.draft;
+  var dados = Object.assign({}, form, { tipo: tipo,
+    planta_area: plantaAreaDe(d).planta_area,
+    posto: normalizarPosto(d.posto, d) });
+  var item = normalizePostoCadastro(dados, d);
+  if (!item.nome) {
+    state.postoCadastroMsg = tipo === "inspetor"
+      ? "Informe o nome do inspetor para cadastrar."
+      : "Informe o nome do instrumento para cadastrar.";
+    render(); return;
+  }
+  var editando = form.id != null || form.serverId != null;
+  var salvo = upsertLocalPostoCadastro(item);
+  selecionarPostoCadastro(salvo, true);
+  limparPostoCadastroForm(tipo);
+  autosaveDraft();
+  var rotulo = tipo === "inspetor" ? "Inspetor" : "Instrumento";
+  if (!serverUrl()) {
+    state.postoCadastroMsg = rotulo + (editando ? " atualizado" :
+      " cadastrado") + " neste aparelho e marcado neste report.";
+    setNotice(state.postoCadastroMsg);
+    return;
+  }
+  state.postoCadastroBusy = true;
+  state.postoCadastroMsg = "Salvando no servidor…";
+  render();
+  postPostoCadastro(salvo).then(function (doServidor) {
+    salvo.serverId = doServidor.id;
+    if (doServidor.client_id) salvo.clientId = doServidor.client_id;
+    saveLocalPostoCadastros();
+    selecionarPostoCadastro(salvo, true);
+    autosaveDraft();
+    state.postoCadastroBusy = false;
+    state.postoCadastroMsg = rotulo + (editando ? " atualizado" :
+      " cadastrado") + " neste aparelho e no servidor, marcado " +
+      "neste report.";
+    setNotice(state.postoCadastroMsg);
+  }).catch(function () {
+    state.postoCadastroBusy = false;
+    state.postoCadastroMsg = rotulo + " salvo neste aparelho; " +
+      "servidor indisponível, sincroniza na próxima abertura.";
+    setNotice(state.postoCadastroMsg);
+  });
+}
+function excluirPostoCadastro(id) {
+  var alvo = null;
+  localPostoCadastros.forEach(function (item) {
+    if (item.id === id) alvo = item;
+  });
+  if (!alvo) return;
+  localPostoCadastros = localPostoCadastros.filter(function (item) {
+    return item.id !== id;
+  });
+  saveLocalPostoCadastros();
+  state.confirmDeletePostoCadastroId = null;
+  if (state.postoCadastroForms[alvo.tipo].id === id) {
+    limparPostoCadastroForm(alvo.tipo);
+  }
+  state.postoCadastroMsg = "Cadastro excluído. Reports já salvos " +
+    "mantêm a cópia marcada.";
+  if (serverUrl() && alvo.serverId && !authEhGestor()) {
+    var rota = alvo.tipo === "inspetor" ? "/inspetores/" : "/instrumentos/";
+    fetchWithTimeout(serverUrl() + rota + alvo.serverId,
+      { method: "DELETE" }, 15000).catch(function () { /* segue local */ });
+  }
+  setNotice(state.postoCadastroMsg);
 }
 
 function projetoHtml() {
@@ -9206,6 +9561,8 @@ function reportServidorParaDraft(r) {
     dimensoesNominais: r.dimensions || "",
     resumo: r.summary || "",
     materiasPrimas: r.materiasPrimas || r.materias_primas || [],
+    inspetores: r.inspetores || r.inspectors || [],
+    instrumentos: r.instrumentos || r.instruments || [],
     planta: plantaAreaDe(r).planta,
     area: plantaAreaDe(r).area, plant_id: r.plant_id,
     area_id: r.area_id, posto: posto,
@@ -10084,6 +10441,121 @@ function projetoReportHtml(d) {
     "Preenchido, entra no cabeçalho do PDF, no e-mail e na consulta.</p></div>";
 }
 
+function postoCadastrosSectionHtml(d) {
+  var somenteLeitura = authEhGestor();
+  var posto = normalizarPosto(d.posto, d);
+  var html = '<p class="small-dim" style="margin:0 0 .75rem">' +
+    "Inspetores e instrumentos deste posto (" + esc(posto) + " · " +
+    esc(plantaAreaCurta(d)) + "). Cadastro editável: se trocar a " +
+    "pessoa ou o instrumento, edite ou exclua e cadastre o novo. " +
+    "Marque quem/o que foi usado neste report; cadastro rápido " +
+    "aqui mesmo, sem sair do fluxo.</p>";
+  [["inspetor", "Inspetores do posto"],
+   ["instrumento", "Instrumentos do posto"]].forEach(function (par) {
+    var tipo = par[0];
+    var catalogo = postoCadastrosDoReport(d, tipo);
+    html += '<p style="margin:.85rem 0 .5rem;font-weight:600">' +
+      par[1] + "</p>";
+    if (!catalogo.length) {
+      html += '<p class="small-dim" style="margin:0 0 .75rem">' +
+        "Nenhum cadastrado ainda para este posto. Cadastre o " +
+        "primeiro no formulário abaixo.</p>";
+    } else {
+      html += catalogo.map(function (item) {
+        var marcada = postoCadastroSelecionado(d, item);
+        var detalhe = tipo === "instrumento"
+          ? instrumentoLinha(item) : item.nome;
+        var apagar = state.confirmDeletePostoCadastroId === item.id
+          ? '<button type="button" class="btn btn-sm btn-danger-solid" ' +
+            'data-action="pc-excluir-confirmar" data-id="' + item.id +
+            '">Confirmar exclusão</button>' +
+            '<button type="button" class="btn btn-sm" ' +
+            'data-action="pc-excluir-cancelar">Cancelar</button>'
+          : '<button type="button" class="btn btn-sm btn-danger" ' +
+            'data-action="pc-excluir" data-id="' + item.id + '">' +
+            icon("trash", 15) + " Excluir cadastro</button>";
+        return '<article class="card" style="margin:0 0 .5rem;' +
+          'padding:.7rem .85rem">' +
+          '<label class="row" style="align-items:flex-start;gap:.6rem;' +
+          'cursor:pointer">' +
+          '<input type="checkbox" data-pc-select="' + item.id + '"' +
+          (marcada ? " checked" : "") +
+          (somenteLeitura ? " disabled" : "") +
+          ' style="margin-top:.25rem" />' +
+          "<span><strong>" + esc(item.nome) + "</strong>" +
+          (detalhe !== item.nome
+            ? '<br><span class="small-dim">' + esc(detalhe) + "</span>"
+            : "") +
+          '<br><span class="small-dim">' + esc(item.posto) + " · " +
+          esc(item.planta_area) +
+          (item.serverId ? " · no servidor" : " · só neste aparelho") +
+          "</span></span></label>" +
+          (somenteLeitura ? "" :
+            '<div class="row" style="gap:.5rem;flex-wrap:wrap;' +
+            'margin-top:.6rem">' +
+            '<button type="button" class="btn btn-sm" ' +
+            'data-action="pc-editar" data-id="' + item.id +
+            '">Editar</button>' + apagar + "</div>") +
+          "</article>";
+      }).join("");
+    }
+    if (somenteLeitura) return;
+    var form = state.postoCadastroForms[tipo];
+    var editando = form.id != null || form.serverId != null;
+    function campo(id, rotulo, valor, placeholder, tipoCampo) {
+      return '<div><label class="label" for="' + id + '">' + rotulo +
+        '</label><input class="input" id="' + id + '" autocomplete="off"' +
+        (tipoCampo ? ' type="' + tipoCampo + '"' : "") +
+        ' placeholder="' + esc(placeholder) + '" value="' +
+        esc(valor) + '" /></div>';
+    }
+    html += '<div style="border-top:1px solid var(--border);' +
+      'margin-top:.85rem;padding-top:.85rem">' +
+      '<p style="margin:0 0 .6rem;font-weight:600">' +
+      (editando ? "Editar " : "Cadastrar ") +
+      (tipo === "inspetor" ? "inspetor" : "instrumento") +
+      " deste posto</p>" +
+      '<div class="mp-form-grid">' +
+      campo("pc-" + tipo + "-nome",
+        tipo === "inspetor" ? "Nome do inspetor" : "Nome do instrumento",
+        form.nome,
+        tipo === "inspetor" ? "Ex.: nome do inspetor"
+          : "Ex.: medidor de espessura") +
+      (tipo === "instrumento"
+        ? campo("pc-instrumento-identificacao", "Identificação",
+            form.identificacao, "Ex.: F-1234") +
+          campo("pc-instrumento-validade",
+            "Validade da calibração (opcional)",
+            form.validadeCalibracao, "", "date")
+        : "") +
+      "</div>" +
+      '<div class="mp-form-actions">' +
+      '<button type="button" class="btn btn-primary" ' +
+      (state.postoCadastroBusy ? "disabled " : "") +
+      'data-action="pc-salvar" data-tipo="' + tipo + '">' +
+      icon("save", 16) + " " +
+      (editando ? "Salvar alterações"
+        : "Cadastrar e usar neste report") + "</button>" +
+      (editando
+        ? '<button type="button" class="btn" data-action="pc-cancelar" ' +
+          'data-tipo="' + tipo + '">Cancelar edição</button>'
+        : "") +
+      "</div></div>";
+  });
+  if (somenteLeitura) {
+    html += '<p class="small-dim" style="margin:.5rem 0 0">Gestor ' +
+      "consulta inspetores e instrumentos, sem cadastrar ou editar.</p>";
+  } else if (serverUrl()) {
+    html += '<div class="mp-form-actions"><button type="button" ' +
+      'class="btn" ' + (state.postoCadastroBusy ? "disabled " : "") +
+      'data-action="pc-sincronizar">Sincronizar com o servidor</button></div>';
+  }
+  if (state.postoCadastroMsg) {
+    html += '<p class="small-dim" style="margin:.6rem 0 0">' +
+      esc(state.postoCadastroMsg) + "</p>";
+  }
+  return html;
+}
 function materiaPrimaSectionHtml(d) {
   var form = state.materiaPrimaForm;
   var rev06 = areaEhRev06(d.area, d.planta);
@@ -10295,6 +10767,11 @@ function montarHtml(d) {
   html += sectionHtml("2", "Matéria-Prima", "var(--blue-247)",
     "Matérias-primas utilizadas neste projeto/report: produto, lote, fabricante e data cadastrada no sistema interno.",
     "", materiaPrimaSectionHtml(d));
+  /* 2B Inspetores e instrumentos do posto */
+  html += sectionHtml("2B", "Inspetores e instrumentos do posto",
+    "var(--blue-247)",
+    "Quem inspeciona e com qual instrumento neste posto: cadastro editável por Planta/Área e posto.",
+    "", postoCadastrosSectionHtml(d));
   /* 3 Verificações — um report por planta/área/posto/turno */
   var posto = normalizarPosto(d.posto, d);
   var paAtual = plantaAreaDe(d);
@@ -12130,6 +12607,39 @@ document.addEventListener("click", function (event) {
   } else if (action === "mp-excluir-cancelar") {
     state.confirmDeleteMateriaPrimaId = null;
     render();
+  } else if (action === "pc-salvar") {
+    salvarPostoCadastro(el.getAttribute("data-tipo"));
+  } else if (action === "pc-cancelar") {
+    limparPostoCadastroForm(el.getAttribute("data-tipo"));
+    state.postoCadastroMsg = "";
+    render();
+  } else if (action === "pc-sincronizar") {
+    syncPostoCadastros(false);
+  } else if (action === "pc-editar" || action === "pc-excluir" ||
+             action === "pc-excluir-confirmar") {
+    var pcId = Number(el.getAttribute("data-id"));
+    var pcAchado = null;
+    localPostoCadastros.forEach(function (item) {
+      if (item.id === pcId) pcAchado = item;
+    });
+    if (!pcAchado) return;
+    if (action === "pc-editar") {
+      state.postoCadastroForms[pcAchado.tipo] = {
+        id: pcAchado.id, serverId: pcAchado.serverId,
+        clientId: pcAchado.clientId, nome: pcAchado.nome,
+        identificacao: pcAchado.identificacao,
+        validadeCalibracao: pcAchado.validadeCalibracao };
+      state.postoCadastroMsg = "";
+      render();
+    } else if (action === "pc-excluir") {
+      state.confirmDeletePostoCadastroId = pcId;
+      render();
+    } else {
+      excluirPostoCadastro(pcId);
+    }
+  } else if (action === "pc-excluir-cancelar") {
+    state.confirmDeletePostoCadastroId = null;
+    render();
   } else if (action === "projeto-salvar") {
     salvarProjetoCadastro();
   } else if (action === "projeto-cancelar") {
@@ -12724,6 +13234,15 @@ document.addEventListener("input", function (event) {
   if (el.id === "projeto-nome") { state.projetoForm.projeto = el.value; return; }
   if (el.id === "projeto-cliente") { state.projetoForm.cliente = el.value; return; }
   if (el.id === "projeto-dimensoes") { state.projetoForm.dimensoesNominais = el.value; return; }
+  var pcCampos = { "pc-inspetor-nome": ["inspetor", "nome"],
+    "pc-instrumento-nome": ["instrumento", "nome"],
+    "pc-instrumento-identificacao": ["instrumento", "identificacao"],
+    "pc-instrumento-validade": ["instrumento", "validadeCalibracao"] };
+  if (pcCampos[el.id]) {
+    state.postoCadastroForms[pcCampos[el.id][0]][pcCampos[el.id][1]] =
+      el.value;
+    return;
+  }
   var mpCampos = { "mp-tipo": "tipo",
     "mp-lote": "lote", "mp-fabricante": "fabricante",
     "mp-data-cadastro": "dataCadastroSistema",
@@ -12879,6 +13398,32 @@ document.addEventListener("change", function (event) {
       autosaveDraft();
       render();
     }
+    return;
+  }
+  if (el.hasAttribute && el.hasAttribute("data-pc-select")) {
+    var pcSelId = Number(el.getAttribute("data-pc-select"));
+    var pcSel = null;
+    localPostoCadastros.forEach(function (item) {
+      if (item.id === pcSelId) pcSel = item;
+    });
+    if (pcSel) {
+      selecionarPostoCadastro(pcSel, !!el.checked);
+      state.isExample = false;
+      state.postoCadastroMsg = el.checked
+        ? "Marcado neste report."
+        : "Desmarcado neste report; o cadastro continua salvo.";
+      autosaveDraft();
+      render();
+    }
+    return;
+  }
+  var pcCamposChange = { "pc-inspetor-nome": ["inspetor", "nome"],
+    "pc-instrumento-nome": ["instrumento", "nome"],
+    "pc-instrumento-identificacao": ["instrumento", "identificacao"],
+    "pc-instrumento-validade": ["instrumento", "validadeCalibracao"] };
+  if (pcCamposChange[el.id]) {
+    state.postoCadastroForms[pcCamposChange[el.id][0]]
+      [pcCamposChange[el.id][1]] = el.value;
     return;
   }
   var mpCamposChange = { "mp-tipo": "tipo",
